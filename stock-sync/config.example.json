@@ -25,11 +25,6 @@
       "do": "maximize"
     },
     {
-      "do": "keys",
-      "keys": "{ESC}{ESC}",
-      "optional": true
-    },
-    {
       "do": "menu",
       "path": "المخازن->تقرير أصناف مخازن موجز"
     },
@@ -74,9 +69,8 @@
       "seconds": 2
     },
     {
-      "do": "click_text",
-      "text": "إغلاق",
-      "timeout": 5,
+      "do": "keys",
+      "keys": "^{F4}",
       "optional": true
     }
   ],

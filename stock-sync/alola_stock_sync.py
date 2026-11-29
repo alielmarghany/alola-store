@@ -411,13 +411,27 @@ class EStock:
         time.sleep(0.3)
         self.keyboard.send_keys('{ENTER}')
         time.sleep(1.5)
-        # "The file already exists. Do you want to replace it?"
-        try:
-            confirm = self.find('.*(Confirm|Save As|تأكيد|حفظ باسم).*', 2)
-            self.focus(confirm)
-            self.keyboard.send_keys('%y')
-        except SyncError:
-            pass
+        self.answer_yes(4)
+
+    def answer_yes(self, timeout):
+        """Says Yes to "The file already exists. Do you want to replace it?", if it comes up."""
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                boxes = self.Desktop(backend='win32').windows(class_name='#32770', visible_only=True)
+            except Exception:
+                boxes = []
+            for box in boxes:
+                try:
+                    for b in box.children(class_name='Button'):
+                        if sheet.norm(b.window_text().replace('&', '')) in ('yes', 'نعم'):
+                            log.info('  "%s" came up: pressing Yes', box.window_text())
+                            b.click()
+                            return True
+                except Exception:
+                    continue
+            time.sleep(0.5)
+        return False
 
     def close(self):
         if self.es.get('close_after') and self.win:
@@ -449,6 +463,10 @@ def export(cfg):
             raise SyncError(f'The export file is {int(age // 60)} minutes old. Not sending old stock.')
         return
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    try:  # no old file, so E-Stock doesn't ask to replace it
+        os.remove(path)
+    except OSError:
+        pass
     started = time.time()
     es = EStock(cfg)
     console = None
