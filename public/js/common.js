@@ -18,6 +18,7 @@ window.A = (function () {
     back: '<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>',
     heart: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7.500-4.600-9-9.200C2 7.300 4.200 4.500 7.300 4.500c2 0 3.700 1 4.700 2.800 1-1.800 2.700-2.800 4.700-2.800 3.100 0 5.300 2.800 4.300 6.300C19.500 15.400 12 20 12 20z"/></svg>',
     truck: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h12v10H2zM14 10h4l4 4v2h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+    gift: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v10H4zM2 7h20v4H2zM12 7v14M12 7c-1.500-3-6-4-6-1.500S9 7 12 7c3 0 6 .5 6-2S13.500 4 12 7"/></svg>',
     cash: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/><path d="M6 10v.01M18 14v.01"/></svg>',
     leaf: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15zM5 19 14 10"/></svg>',
     check: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>',
@@ -39,7 +40,27 @@ window.A = (function () {
   }
   const rpc = (fn, args) => rest(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
   let productsP, configP;
-  const products = () => (productsP ||= rest('products?select=*&active=eq.true&order=featured.desc,id'));
+  // Live offers load with the products, so cards can show them straight away.
+  let OFFERS = [];
+  const products = () => (productsP ||= Promise.all([
+    rest('products?select=*&active=eq.true&order=featured.desc,id'),
+    rest('offers?select=id,type,title,title_ar,applies_to,targets,priority&order=priority.desc,id').catch(() => []), // without offers, the store still works
+  ]).then(([list, offers]) => { OFFERS = offers; return list; }));
+  /** The live offers a product counts toward, highest priority first. */
+  const offersFor = p => OFFERS.filter(o => o.applies_to === 'all' || (o.applies_to === 'brands' && o.targets.includes(p.brand))
+    || (o.applies_to === 'categories' && o.targets.includes(p.category)) || (o.applies_to === 'products' && o.targets.includes(String(p.id))));
+  const offerBadge = p => { const o = offersFor(p)[0]; return o && p.stock > 0 ? `<div class="ofr">${ICON.gift}<span>${esc(loc(o, 'title'))}</span></div>` : ''; };
+  /** What the database gives a cart: {discount, offers, gifts, codes_allowed}. */
+  let offerMemo = { key: '', p: null };
+  function cartOffers(lines) {
+    const items = lines.map(l => ({ id: l.p.id, qty: l.qty }));
+    const key = JSON.stringify(items);
+    if (!items.length || !OFFERS.length) return Promise.resolve({ discount: 0, offers: [], gifts: [], codes_allowed: true });
+    if (offerMemo.key !== key) offerMemo = { key, p: rpc('cart_offers', { p_items: items }).catch(() => ({ discount: 0, offers: [], gifts: [], codes_allowed: true })) };
+    return offerMemo.p;
+  }
+  const offerLines = q => q.offers.filter(o => o.discount).map(o => `<div class="tot disc"><span>${esc(loc(o, 'title'))}</span><span>−${fmt(o.discount)}</span></div>`).join('')
+    + q.gifts.map(g => `<div class="tot disc"><span>${T.t('Free gift')}: ${esc(loc(g, 'name'))}</span><span>${T.t('Free')}</span></div>`).join('');
   const config = () => (configP ||= rest('store_settings?select=*').then(r => ({ shippingFee: r[0].shipping_fee, freeShippingOver: r[0].free_shipping_over, hero: r[0].hero || null })));
   const subscribe = (email, popup = null) => rpc('subscribe', { p_email: email, p_popup: popup });
   const brandLogos = () => rest('brand_logos?select=brand,logo').catch(() => []); // without logos, brand names are shown instead
@@ -114,7 +135,7 @@ window.A = (function () {
     <div class="ph ph-${esc(p.category)}">${tagHtml(p)}
       <button class="heart${saved().includes(p.id) ? ' on' : ''}" data-heart="${p.id}" aria-label="Save ${esc(pname(p))}" aria-pressed="${saved().includes(p.id)}">${ICON.heart}</button>
       ${media(p)}</div>
-    <div class="info"><div class="br" translate="no">${esc(p.brand)}</div><h3 class="nm"><a href="${url(p)}">${esc(pname(p))}</a></h3>${rating(p)}
+    <div class="info"><div class="br" translate="no">${esc(p.brand)}</div><h3 class="nm"><a href="${url(p)}">${esc(pname(p))}</a></h3>${rating(p)}${offerBadge(p)}
       <div class="row"><div class="pr">${price(p)}</div><button class="add" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>${p.stock <= 0 ? 'Sold out' : 'Add +'}</button></div></div>
   </article>`;
 
@@ -154,17 +175,22 @@ window.A = (function () {
     if (changed) save('alola_cart', c);
     return lines;
   }
-  /** area: undefined uses the store's fee; null means PostEx areas exist but none is chosen yet (shipping is then null). */
-  const totals = (lines, cfg, area) => {
-    const subtotal = lines.reduce((s, l) => s + l.p.price * l.qty, 0);
-    const shipping = !lines.length || subtotal >= cfg.freeShippingOver ? 0
+  /** area: undefined uses the store's fee; null means PostEx areas exist but none is chosen yet (shipping is then null).
+   *  offer: the automatic offers' discount, which comes off before free delivery is checked. */
+  const totals = (lines, cfg, area, offer = 0) => {
+    const subtotal = lines.reduce((s, l) => s + l.p.price * l.qty, 0), net = subtotal - offer;
+    const shipping = !lines.length || net >= cfg.freeShippingOver ? 0
       : area === undefined ? cfg.shippingFee : area === null ? null : (area.price ?? cfg.shippingFee);
-    return { subtotal, shipping, total: subtotal + (shipping || 0), count: lines.reduce((s, l) => s + l.qty, 0) };
+    return { subtotal, offer, net, shipping, total: net + (shipping || 0), count: lines.reduce((s, l) => s + l.qty, 0) };
   };
+  let cartRun = 0;
   async function renderCart() {
     const box = $('#cartItems'); if (!box) return;
+    const run = ++cartRun;
     const [lines, cfg, list] = await Promise.all([cartLines(), config(), areas()]);
-    const t = totals(lines, cfg, list.length ? null : undefined); // with PostEx areas, delivery depends on the area chosen at checkout
+    const q = await cartOffers(lines);
+    if (run !== cartRun) return; // a newer update has taken over
+    const t = totals(lines, cfg, list.length ? null : undefined, q.discount); // with PostEx areas, delivery depends on the area chosen at checkout
     box.innerHTML = lines.length ? lines.map(({ p, qty }) => `<div class="ci"><a class="thumb ph-${esc(p.category)}" href="${url(p)}" aria-label="${esc(pname(p))}">${media(p)}</a>
       <div class="ci-m"><b>${esc(pname(p))}</b><small>${esc(p.brand)} · ${fmt(p.price)}</small></div>
       <div class="qt"><button data-cq="${p.id}" data-d="-1" aria-label="Remove one ${esc(pname(p))}">−</button><span>${qty}</span><button data-cq="${p.id}" data-d="1" aria-label="Add one ${esc(pname(p))}">+</button></div></div>`).join('')
@@ -172,12 +198,13 @@ window.A = (function () {
     $$('.cart-count').forEach(el => el.textContent = t.count);
     $('#cartFoot').hidden = !lines.length;
     $('#cartSub').textContent = fmt(t.subtotal);
+    $('#cartOffers').innerHTML = offerLines(q);
     $('#cartShip').textContent = t.shipping === null ? 'At checkout' : t.shipping ? fmt(t.shipping) : 'Free';
     $('#cartTotal').textContent = fmt(t.total);
-    const left = cfg.freeShippingOver - t.subtotal;
+    const left = cfg.freeShippingOver - t.net;
     $('#shipBar').hidden = !lines.length;
     $('#shipMsg').textContent = left > 0 ? `Add ${fmt(left)} more for free delivery` : 'You’ve unlocked free delivery';
-    $('#shipFill').style.width = Math.min(100, (t.subtotal / cfg.freeShippingOver) * 100) + '%';
+    $('#shipFill').style.width = Math.min(100, (t.net / cfg.freeShippingOver) * 100) + '%';
     document.dispatchEvent(new CustomEvent('alola:cart'));
   }
   let lastFocus;
@@ -248,7 +275,7 @@ window.A = (function () {
       <aside class="dr" id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle"><div class="dh"><h3 id="cartTitle">Your cart</h3><button class="icon-btn" id="cartClose" aria-label="Close cart">${ICON.close}</button></div>
         <div class="ship" id="shipBar" hidden><span id="shipMsg"></span><i><u id="shipFill" style="width:0"></u></i></div>
         <div id="cartItems"></div>
-        <div id="cartFoot" hidden><div style="height:10px"></div><div class="tot"><span>Subtotal</span><span id="cartSub"></span></div><div class="tot"><span>Delivery</span><span id="cartShip"></span></div><div class="tot g"><span>Total</span><span id="cartTotal"></span></div><a class="btn ro" style="width:100%" href="checkout.html">Checkout ${ICON.arrow}</a></div>
+        <div id="cartFoot" hidden><div style="height:10px"></div><div class="tot"><span>Subtotal</span><span id="cartSub"></span></div><div id="cartOffers"></div><div class="tot"><span>Delivery</span><span id="cartShip"></span></div><div class="tot g"><span>Total</span><span id="cartTotal"></span></div><a class="btn ro" style="width:100%" href="checkout.html">Checkout ${ICON.arrow}</a></div>
       </aside>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>`;
     document.body.append(...tail.children);
@@ -336,5 +363,5 @@ window.A = (function () {
     requestAnimationFrame(f);
   }
 
-  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, media, card, rating, price, url, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
+  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
 })();

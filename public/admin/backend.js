@@ -148,6 +148,13 @@ window.AdminDB = (function () {
     signIn, signOut, hasAdminSession,
     analytics: () => rpc('admin_analytics'),
     marketing: days => rpc('admin_marketing', { p_days: days }),
+    offers: () => rpc('admin_list_offers'),
+    saveOffer: p => rpc('admin_save_offer', { p }),
+    setOfferActive: (id, active) => rpc('admin_set_offer_active', { p_id: id, p_active: active }),
+    deleteOffer: async id => {
+      const { error } = await sb.from('offers').delete().eq('id', id);
+      check(error);
+    },
     popups: () => rpc('admin_list_popups'),
     savePopup: p => rpc('admin_save_popup', { p }),
     setPopupActive: (id, active) => rpc('admin_set_popup_active', { p_id: id, p_active: active }),

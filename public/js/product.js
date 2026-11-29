@@ -29,6 +29,7 @@
         <h1>${esc(A.pname(p))}</h1>
         ${A.rating(p)}
         <div class="pp">${A.price(p)}</div>
+        ${A.offersFor(p).length && p.stock > 0 ? `<div class="ofr-list">${A.offersFor(p).map(o => `<div class="ofr big">${A.ICON.gift}<span>${esc((T.ar && o.title_ar) || o.title)}</span></div>`).join('')}</div>` : ''}
         <div class="stk ${stock[0]}"><i></i>${stock[1]} · VAT included</div>
         ${description ? `<p style="color:var(--mute);max-width:520px">${esc(description)}</p>` : ''}
         <div class="buy">

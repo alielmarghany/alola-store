@@ -724,3 +724,84 @@ test('PostEx areas: admins load them, checkout needs one, and delivery follows i
   assert.equal((await anon('select * from ship_areas')).length, 1);
   await db.query('delete from ship_areas');
 });
+
+test('offers: buy X get Y, bundles, spend-and-save and gifts, worked out by the database', async () => {
+  await db.query('delete from order_attempts');
+  await db.query('update store_settings set free_shipping_over = 100000');
+  const ps = await anon('select id, price, brand, category, stock from products where active and stock >= 5 order by price desc, id limit 3');
+  const [a, b, c] = ps;
+  const items = list => JSON.stringify(list.map(([p, qty]) => ({ id: Number(p.id), qty })));
+  const offers = async list => (await one(anon('select cart_offers($1::jsonb) r', [items(list)]))).r;
+  const save = async o => (await one(admin('select admin_save_offer($1::jsonb) r', [JSON.stringify(o)]))).r.id;
+
+  // Only admins manage offers, and shoppers see live ones only.
+  await assert.rejects(anon('select admin_save_offer($1::jsonb)', [JSON.stringify({ type: 'bogo', title: 'Nope' })]));
+  await assert.rejects(stranger('select admin_save_offer($1::jsonb)', [JSON.stringify({ type: 'bogo', title: 'Nope' })]), /Not authorised/);
+  await assert.rejects(admin('select admin_save_offer($1::jsonb)', [JSON.stringify({ type: 'bogo', title: 'Half', buy_qty: 1, get_qty: 1 })]), /discount from 1 to 100/);
+  await assert.rejects(admin('select admin_save_offer($1::jsonb)', [JSON.stringify({ type: 'bogo', title: 'Half', applies_to: 'brands', targets: [], buy_qty: 1, get_qty: 1, percent: 50 })]), /at least one brand/);
+
+  // Buy 1, get the 2nd 50% off: the cheaper item of each pair gets the discount.
+  const bogo = await save({ type: 'bogo', title: 'Buy 1, get the 2nd 50% off', buy_qty: 1, get_qty: 1, percent: 50 });
+  let r = await offers([[a, 1], [b, 1]]);
+  assert.equal(r.discount, Math.round(b.price / 2));
+  assert.equal(r.offers[0].title, 'Buy 1, get the 2nd 50% off');
+  assert.equal((await offers([[a, 1]])).discount, 0, 'one item alone gets nothing');
+  assert.equal((await offers([[a, 2], [c, 1]])).discount, Math.round(a.price / 2), 'pairs most expensive first; the odd one out pays full price');
+
+  // Placing the order charges the same, server-side.
+  const o = await order({ items: JSON.parse(items([[a, 1], [b, 1]])) });
+  assert.equal(o.offer_discount, Math.round(b.price / 2));
+  assert.equal(o.total, a.price + b.price - o.offer_discount + o.shipping);
+  const row = (await db.query('select offer_discount, offers from orders order by id desc limit 1')).rows[0];
+  assert.equal(row.offer_discount, o.offer_discount);
+  assert.equal(row.offers[0].id, Number(bogo));
+  const listed = (await one(admin('select admin_list_offers() r'))).r.find(x => x.id === Number(bogo));
+  assert.equal(listed.orders, 1);
+  assert.equal(listed.given, o.offer_discount);
+
+  // Not combinable with codes: the code is refused while the offer applies.
+  await admin("insert into discount_codes (code, type, value) values ('OFFTEST', 'percent', 10)");
+  await save({ id: bogo, type: 'bogo', title: 'Buy 1, get the 2nd 50% off', buy_qty: 1, get_qty: 1, percent: 50, combine_codes: false });
+  const pv = (await one(anon('select preview_discount($1,$2::jsonb) r', ['OFFTEST', items([[a, 1], [b, 1]])]))).r;
+  assert.match(pv.error, /can’t be used with the offer/);
+  await assert.rejects(order({ code: 'OFFTEST', items: JSON.parse(items([[a, 1], [b, 1]])) }), /can’t be used with the offer/);
+  // Combinable: the code works on what is left after the offer.
+  await save({ id: bogo, type: 'bogo', title: 'Buy 1, get the 2nd 50% off', buy_qty: 1, get_qty: 1, percent: 50, combine_codes: true });
+  const pv2 = (await one(anon('select preview_discount($1,$2::jsonb) r', ['OFFTEST', items([[a, 1], [b, 1]])]))).r;
+  const net = a.price + b.price - Math.round(b.price / 2);
+  assert.equal(pv2.discount, Math.round(net / 10));
+  assert.equal(pv2.offer_discount, Math.round(b.price / 2));
+
+  // Turned off: no discount, and shoppers no longer see it.
+  await admin('select admin_set_offer_active($1, false)', [bogo]);
+  assert.equal((await offers([[a, 1], [b, 1]])).discount, 0);
+  assert.equal((await anon('select id from offers')).length, 0);
+
+  // Any 2 for a set price, for one brand only.
+  const bundle = await save({ type: 'bundle', title: 'Any 2 for less', applies_to: 'brands', targets: [a.brand], buy_qty: 2, amount: a.price });
+  r = await offers([[a, 2]]);
+  assert.equal(r.discount, a.price, 'two for the price of one');
+  await admin('select admin_set_offer_active($1, false)', [bundle]);
+
+  // Spend and save, on one category.
+  await save({ type: 'spend', title: 'Spend and save 10%', applies_to: 'categories', targets: [a.category], min_spend: a.price * 2, percent: 10 });
+  assert.equal((await offers([[a, 1]])).discount, 0, 'under the minimum');
+  assert.equal((await offers([[a, 2]])).discount, Math.round(a.price * 2 / 10));
+  await db.query("update offers set active = false where type = 'spend'");
+
+  // A free gift: added at 0 EGP and taken from stock.
+  const giftBefore = (await one(anon('select stock from products where id=$1', [c.id]))).stock;
+  await save({ type: 'gift', title: 'Free gift with 2 items', buy_qty: 2, gift_product_id: Number(c.id) });
+  r = await offers([[a, 1], [b, 1]]);
+  assert.equal(r.discount, 0);
+  assert.equal(r.gifts[0].id, Number(c.id));
+  const g = await order({ items: JSON.parse(items([[a, 1], [b, 1]])) });
+  assert.equal(g.total, a.price + b.price + g.shipping);
+  assert.equal(g.gifts.length, 1);
+  const gift = (await db.query('select price, qty, gift from order_items where gift order by id desc limit 1')).rows[0];
+  assert.deepEqual({ ...gift }, { price: 0, qty: 1, gift: true });
+  assert.equal((await one(anon('select stock from products where id=$1', [c.id]))).stock, giftBefore - 1);
+
+  await db.query('delete from offers');
+  await db.query('update store_settings set free_shipping_over = 1000');
+});

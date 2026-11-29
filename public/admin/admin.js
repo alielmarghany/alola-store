@@ -30,6 +30,7 @@
     orders: SVG('<path d="M6 7h12l1.500 13h-15zM9 7V5a3 3 0 0 1 6 0v2"/>'),
     products: SVG('<path d="M9 3h6v4H9zM7 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/>'),
     customers: SVG('<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-1.500-5-4-5.700"/>'),
+    offers: SVG('<path d="M4 11h16v10H4zM2 7h20v4H2zM12 7v14M12 7c-1.500-3-6-4-6-1.500S9 7 12 7c3 0 6 .5 6-2S13.500 4 12 7"/>'),
     discounts: SVG('<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM8 8v.01M15.500 8.500l-7 7"/>'),
     analytics: SVG('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>'),
     popups: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1.500"/>'),
@@ -84,7 +85,7 @@
   // ------------------------------------------------------------ shell + routing
   let tableObserver = null;
   const MOB_NAV = ['overview', 'orders', 'products', 'customers']; // the phone's bottom bar; the rest go under More
-  const NAV = [['overview', 'Overview'], ['analytics', 'Analytics'], ['orders', 'Orders'], ['products', 'Products'], ['customers', 'Customers'], ['discounts', 'Discounts'], ['home', 'Home page'], ['popups', 'Pop-ups'], ['themes', 'Themes']];
+  const NAV = [['overview', 'Overview'], ['analytics', 'Analytics'], ['orders', 'Orders'], ['products', 'Products'], ['customers', 'Customers'], ['discounts', 'Discounts'], ['offers', 'Offers'], ['home', 'Home page'], ['popups', 'Pop-ups'], ['themes', 'Themes']];
   const notif = { unread: 0, rows: [], pop: false };
 
   function renderShell() {
@@ -725,10 +726,11 @@
         <b>${esc(o.customer_name)}</b><div>${esc(o.phone)}</div><div>${esc(o.area ? `${o.area}, ${o.city}` : o.city)}</div><div>${esc(o.address)}</div>
         ${o.notes ? `<div class="rc-note">Note <span class="ar">ملاحظة</span>: ${esc(o.notes)}</div>` : ''}</div>
       <table class="rc-items"><thead><tr><th>Item <span class="ar">المنتج</span></th><th class="r">Qty</th><th class="r">Total</th></tr></thead><tbody>
-        ${o.items.map(i => `<tr><td>${esc(i.name)}<small>${i.code ? `${esc(i.code)} · ` : ''}${esc(i.brand)} · ${fmt(i.price)}</small></td><td class="r">${i.qty}</td><td class="r nowrap">${fmt(i.qty * i.price)}</td></tr>`).join('')}
+        ${o.items.map(i => `<tr><td>${esc(i.name)}<small>${i.gift ? 'Free gift · هدية · ' : ''}${i.code ? `${esc(i.code)} · ` : ''}${esc(i.brand)} · ${fmt(i.price)}</small></td><td class="r">${i.qty}</td><td class="r nowrap">${fmt(i.qty * i.price)}</td></tr>`).join('')}
       </tbody></table>
       <table class="rc-sum">
         ${row('Subtotal', 'المجموع', fmt(o.subtotal))}
+        ${(o.offers || []).filter(x => x.discount).map(x => row(esc(x.title), esc(x.title_ar || 'عرض'), `−${fmt(x.discount)}`)).join('')}
         ${o.discount ? row(`Discount${o.discount_code ? ` (${esc(o.discount_code)})` : ''}`, 'الخصم', `−${fmt(o.discount)}`) : ''}
         ${row('Delivery', 'التوصيل', o.shipping ? fmt(o.shipping) : 'Free · مجاني')}
         ${row('Total', 'الإجمالي', fmt(o.total), 'rc-tot')}
@@ -840,7 +842,8 @@
     const dr = openDrawer(`<div class="dr-h"><div><h2>${o.number}</h2><div style="color:var(--mute)">${when(o.created_at)}</div></div><div style="display:flex;gap:8px"><button class="btn ln" id="oPrint">${I.print} Print receipt</button>${closeBtn}</div></div>
       <div class="card"><h2>Status</h2><div class="steps" id="steps" role="group" aria-label="Order status">${STATUSES.map(s => `<button data-s="${s}" class="${s === 'cancelled' ? 'can ' : ''}${o.status === s ? 'on' : ''}" aria-pressed="${o.status === s}">${cap(s)}</button>`).join('')}</div>
         <small style="display:block;color:var(--mute);margin-top:8px">Cancelling returns the items to stock and removes the order from revenue.</small></div>
-      <div class="card"><h2>Items</h2><div class="rows">${o.items.map(i => `<div class="rw"><span>${esc(i.name)}<small>${i.code ? `Code ${esc(i.code)} · ` : ''}${esc(i.brand)} · ${i.qty} × ${fmt(i.price)}</small></span><b class="num nowrap">${fmt(i.qty * i.price)}</b></div>`).join('')}
+      <div class="card"><h2>Items</h2><div class="rows">${o.items.map(i => `<div class="rw"><span>${esc(i.name)}<small>${i.gift ? '<b>Free gift</b> · ' : ''}${i.code ? `Code ${esc(i.code)} · ` : ''}${esc(i.brand)} · ${i.qty} × ${fmt(i.price)}</small></span><b class="num nowrap">${fmt(i.qty * i.price)}</b></div>`).join('')}
+        ${(o.offers || []).filter(x => x.discount).map(x => `<div class="rw"><span style="color:var(--mute)">Offer: ${esc(x.title)}</span><span class="num">−${fmt(x.discount)}</span></div>`).join('')}
         ${o.discount ? `<div class="rw"><span style="color:var(--mute)">Discount (${esc(o.discount_code)})</span><span class="num">−${fmt(o.discount)}</span></div>` : ''}
         <div class="rw"><span style="color:var(--mute)">Delivery${o.discount_code && !o.discount ? ` (${esc(o.discount_code)})` : ''}</span><span class="num">${o.shipping ? fmt(o.shipping) : 'Free'}</span></div>
         <div class="rw"><b>Total (cash on delivery)</b><b class="num">${fmt(o.total)}</b></div></div></div>
@@ -1174,6 +1177,162 @@
         closeDrawer();
         viewDiscounts($('#view'), viewToken);
       } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    };
+  }
+
+  // ------------------------------------------------------------ offers
+  // Automatic offers: no code needed. The database works out each cart's discount; this only sets them up.
+  const OFFER_TYPES = [
+    ['bogo', 'Buy X, get Y', 'Buy 1, get the 2nd 50% off. Buy 2, get 1 free.'],
+    ['bundle', 'Bundle price', 'Any 3 for 1,000 EGP.'],
+    ['spend', 'Spend and save', 'Spend 1,500 EGP, get 10% or 150 EGP off.'],
+    ['gift', 'Free gift', 'Buy any 2, get a chosen product free.'],
+  ];
+  const CATEGORIES = ['Skincare', 'Makeup', 'Hair', 'Fragrance'];
+  const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  /** The customer-facing title the form suggests from its settings. */
+  function offerTitle(o, products = []) {
+    const what = o.applies_to === 'brands' && o.targets.length === 1 ? ` ${o.targets[0]}` : o.applies_to === 'categories' && o.targets.length === 1 ? ` ${o.targets[0].toLowerCase()}` : '';
+    if (o.type === 'bogo') {
+      const buy = o.buy_qty || 1, get = o.get_qty || 1, pct = o.percent || 0;
+      const off = pct >= 100 ? 'free' : `${pct}% off`;
+      if (get === 1) return buy === 1 ? `Buy 1${what}, get the 2nd ${off}` : `Buy ${buy}${what}, get the ${ordinal(buy + 1)} ${off}`;
+      return `Buy ${buy}${what}, get ${get} more ${off}`;
+    }
+    if (o.type === 'bundle') return `Any ${o.buy_qty || 2}${what} for ${fmt(o.amount || 0)}`;
+    if (o.type === 'spend') return `Spend ${fmt(o.min_spend || 0)}${what ? ` on${what}` : ''}, get ${o.percent ? `${o.percent}%` : fmt(o.amount || 0)} off`;
+    const gift = products.find(p => p.id === Number(o.gift_product_id));
+    return `Buy ${o.buy_qty > 1 ? `any ${o.buy_qty}` : 'any'}${what}, get ${gift ? gift.name : 'a gift'} free`.slice(0, 80);
+  }
+  function offerStatus(o) {
+    if (!o.active) return ['hidden', 'Off'];
+    if (o.ends_at && new Date(o.ends_at) <= new Date()) return ['out', 'Ended'];
+    if (o.starts_at && new Date(o.starts_at) > new Date()) return ['low', `Starts ${when(o.starts_at)}`];
+    return ['live', 'Live'];
+  }
+  const offerScope = (o, products) => o.applies_to === 'all' ? 'All products'
+    : o.applies_to === 'products' ? `${o.targets.length} product${o.targets.length === 1 ? '' : 's'}${o.targets.length <= 2 ? `: ${o.targets.map(id => products.find(p => p.id === Number(id))?.name || 'removed product').join(', ')}` : ''}`
+    : `${o.applies_to === 'brands' ? 'Brand' : 'Category'}${o.targets.length === 1 ? '' : 's'}: ${o.targets.join(', ')}`;
+
+  async function viewOffers(el, token) {
+    if (!$('#ofList', el)) {
+      el.innerHTML = `<div class="bar"><p class="note" style="flex:1;min-width:240px">Offers apply by themselves in the cart, no code needed. Each item counts toward one offer at most, highest priority first.</p>
+        <button class="btn" id="ofAdd">${I.plus} New offer</button></div><div id="ofList"><div class="skeleton" style="height:200px"></div></div>`;
+      $('#ofAdd').onclick = () => openOfferForm(null);
+    }
+    let rows, products;
+    try { [rows, products] = await Promise.all([db.offers(), db.products()]); } catch (e) { return fail(e); }
+    if (token !== viewToken) return;
+    $('#sub').textContent = `${rows.length} offer${rows.length === 1 ? '' : 's'} · ${rows.filter(o => o.live).length} live`;
+    const list = $('#ofList');
+    list.innerHTML = rows.length ? `<div class="pp-cards">${rows.map(o => { const [cls, label] = offerStatus(o);
+      return `<div class="card pp-card of-card">
+        <div class="pp-info"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(o.title)}</b><span class="st st-${cls}">${esc(label)}</span>${o.combine_codes ? '' : '<span class="st st-hidden">No codes</span>'}</div>
+          <small>${OFFER_TYPES.find(t => t[0] === o.type)[1]} · ${esc(offerScope(o, products))}${o.type === 'gift' ? ` · gift: ${esc(o.gift_name || 'removed product')}` : ''}${o.ends_at ? ` · until ${when(o.ends_at)}` : ''}${o.priority ? ` · priority ${o.priority}` : ''}</small>
+          <div class="pp-stats"><span><b class="num">${o.orders.toLocaleString()}</b> order${o.orders === 1 ? '' : 's'}</span>${o.type === 'gift' ? '' : `<span><b class="num">${fmt(o.given)}</b> given in discounts</span>`}</div></div>
+        <div class="acts pp-acts"><label class="tg" title="Apply in the store"><input type="checkbox" data-on="${o.id}" ${o.active ? 'checked' : ''}> On</label>
+          <button data-edit="${o.id}" aria-label="Edit ${esc(o.title)}">Edit</button><button data-copy="${o.id}" aria-label="Duplicate ${esc(o.title)}">Duplicate</button><button class="del" data-del="${o.id}" aria-label="Delete ${esc(o.title)}">Delete</button></div></div>`; }).join('')}</div>`
+      : `<div class="card empty"><b>No offers yet</b>Create “buy 1, get the 2nd 50% off”, a bundle price, spend-and-save or a free gift.</div>`;
+    const find = id => rows.find(o => o.id === Number(id));
+    $$('[data-on]', list).forEach(c => c.onchange = async () => {
+      try { await db.setOfferActive(Number(c.dataset.on), c.checked); toast(c.checked ? 'Offer turned on' : 'Offer turned off'); viewOffers(el, viewToken); }
+      catch (e) { c.checked = !c.checked; fail(e); }
+    });
+    $$('[data-edit]', list).forEach(b => b.onclick = () => openOfferForm(find(b.dataset.edit), products));
+    $$('[data-copy]', list).forEach(b => b.onclick = () => { const o = find(b.dataset.copy); openOfferForm({ ...o, id: null, active: false, title: `${o.title} (copy)`.slice(0, 80) }, products); });
+    $$('[data-del]', list).forEach(b => b.onclick = async () => {
+      const o = find(b.dataset.del);
+      if (!(await confirmDialog(`Delete “${o.title}”?`, 'It stops applying in the store straight away. Past orders keep their discount.', 'Delete offer'))) return;
+      try { await db.deleteOffer(o.id); toast('Offer deleted'); viewOffers(el, viewToken); } catch (e) { fail(e); }
+    });
+  }
+
+  async function openOfferForm(o, products) {
+    if (!products) { try { products = await db.products(); } catch (e) { return fail(e); } }
+    const isNew = !o || !o.id;
+    const v = { type: 'bogo', title: '', title_ar: '', applies_to: 'all', targets: [], buy_qty: 1, get_qty: 1, percent: 50, amount: null, min_spend: 0, gift_product_id: null, combine_codes: true, active: true, starts_at: null, ends_at: null, priority: 0, ...(o || {}) };
+    const brands = [...new Set(products.map(p => p.brand))].sort((a, b) => a.localeCompare(b));
+    const byName = [...products].sort((a, b) => a.name.localeCompare(b.name));
+    const chk = (name, value, label, on) => `<label class="tg of-pick"><input type="checkbox" name="${name}" value="${esc(value)}" ${on ? 'checked' : ''}> ${label}</label>`;
+    const dr = openDrawer(`<div class="dr-h"><h2>${isNew ? 'New offer' : 'Edit offer'}</h2>${closeBtn}</div>
+      <form id="of" novalidate><div class="form-err" id="ofErr" role="alert" hidden></div>
+      <div class="card"><h2>Kind of offer</h2><div class="of-types" role="radiogroup">${OFFER_TYPES.map(([k, l, d]) => `<label class="of-type"><input type="radio" name="of_type" value="${k}" ${v.type === k ? 'checked' : ''}><b>${l}</b><small>${d}</small></label>`).join('')}</div></div>
+      <div class="card"><h2>The deal</h2>
+        <div data-for="bogo"><div class="f2"><div class="fld"><label for="of_buy">Customer buys</label><input class="in" id="of_buy" type="number" min="1" max="20" step="1" inputmode="numeric" value="${v.buy_qty}"></div>
+          <div class="fld"><label for="of_get">and gets this many more</label><input class="in" id="of_get" type="number" min="1" max="20" step="1" inputmode="numeric" value="${v.get_qty}"></div></div>
+          <div class="fld"><label for="of_pct">at this discount (%)</label><input class="in" id="of_pct" type="number" min="1" max="100" step="1" inputmode="numeric" value="${v.percent ?? 50}"><small>100% means free. The cheaper items get the discount.</small></div></div>
+        <div data-for="bundle"><div class="f2"><div class="fld"><label for="of_n">Any this many items</label><input class="in" id="of_n" type="number" min="2" max="20" step="1" inputmode="numeric" value="${Math.max(v.buy_qty, 2)}"></div>
+          <div class="fld"><label for="of_price">for this price (EGP)</label><input class="in" id="of_price" type="number" min="1" step="1" inputmode="numeric" value="${v.type === 'bundle' ? v.amount ?? '' : ''}"></div></div>
+          <small class="note">Applies only when the items would cost more than this price.</small></div>
+        <div data-for="spend"><div class="fld"><label for="of_min">Customer spends at least (EGP)</label><input class="in" id="of_min" type="number" min="1" step="1" inputmode="numeric" value="${v.type === 'spend' ? v.min_spend || '' : ''}"><small>Counting only the products the offer is for.</small></div>
+          <div class="f2"><div class="fld"><label for="of_kind">and gets</label><select class="in" id="of_kind"><option value="percent" ${v.type !== 'spend' || v.percent ? 'selected' : ''}>A percentage off</option><option value="amount" ${v.type === 'spend' && v.amount ? 'selected' : ''}>An amount off</option></select></div>
+          <div class="fld"><label for="of_val" id="of_valL">Percentage off (%)</label><input class="in" id="of_val" type="number" min="1" step="1" inputmode="numeric" value="${v.type === 'spend' ? v.percent ?? v.amount ?? '' : ''}"></div></div></div>
+        <div data-for="gift"><div class="fld"><label for="of_gift">Free gift</label><select class="in" id="of_gift"><option value="">Choose a product…</option>${byName.map(p => `<option value="${p.id}" ${p.id === Number(v.gift_product_id) ? 'selected' : ''}>${esc(p.name)} (${p.stock} in stock)</option>`).join('')}</select><small>Given only while it’s in stock. Each gift comes out of stock.</small></div>
+          <div class="f2"><div class="fld"><label for="of_gbuy">when they buy at least (items)</label><input class="in" id="of_gbuy" type="number" min="1" max="20" step="1" inputmode="numeric" value="${v.type === 'gift' ? v.buy_qty : 1}"></div>
+          <div class="fld"><label for="of_gmin">and spend at least (EGP, optional)</label><input class="in" id="of_gmin" type="number" min="0" step="1" inputmode="numeric" placeholder="No minimum" value="${v.type === 'gift' && v.min_spend ? v.min_spend : ''}"></div></div></div>
+      </div>
+      <div class="card"><h2>Which products</h2>
+        <div class="radios" style="display:flex;gap:4px 16px;flex-wrap:wrap">${[['all', 'All products'], ['brands', 'Brands'], ['categories', 'Categories'], ['products', 'Chosen products']].map(([k, l]) => `<label class="tg"><input type="radio" name="of_scope" value="${k}" ${v.applies_to === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+        <div data-scope="brands" class="of-list">${brands.map(b => chk('of_brand', b, esc(b), v.applies_to === 'brands' && v.targets.includes(b))).join('')}</div>
+        <div data-scope="categories" class="of-list">${CATEGORIES.map(c => chk('of_cat', c, c, v.applies_to === 'categories' && v.targets.includes(c))).join('')}</div>
+        <div data-scope="products"><input class="in" id="of_q" type="search" placeholder="Search products" aria-label="Search products" style="margin:10px 0 6px">
+          <div class="of-list of-prods">${byName.map(p => `<span data-n="${esc((p.name + ' ' + p.brand + ' ' + (p.code || '')).toLowerCase())}">${chk('of_prod', p.id, `${esc(p.name)} <small>${esc(p.brand)} · ${fmt(p.price)}</small>`, v.applies_to === 'products' && v.targets.includes(String(p.id)))}</span>`).join('')}</div></div>
+      </div>
+      <div class="card"><h2>What customers see</h2>
+        <div class="fld"><label for="of_title">Title</label><input class="in" id="of_title" maxlength="80" value="${esc(v.title)}"><small>Shown on the products, in the cart and at checkout. It fills in from your settings until you change it.</small></div>
+        <div class="fld"><label for="of_title_ar">Title in Arabic</label><input class="in" id="of_title_ar" maxlength="80" dir="rtl" value="${esc(v.title_ar)}"></div>
+        ${trButton('Fill the Arabic title from the English one.')}
+      </div>
+      <div class="card"><h2>Rules</h2>
+        <label class="tg"><input type="checkbox" id="of_codes" ${v.combine_codes ? 'checked' : ''}> Discount codes can be used with this offer</label>
+        <small class="note" style="display:block;margin:2px 0 10px">When on, a code comes off what is left after the offer. When off, codes are refused while this offer is in the cart.</small>
+        <div class="f2"><div class="fld"><label for="of_start">Starts (Cairo time, optional)</label><input class="in" id="of_start" type="datetime-local" value="${cairoInput(v.starts_at)}"></div>
+          <div class="fld"><label for="of_end">Ends (optional)</label><input class="in" id="of_end" type="datetime-local" value="${cairoInput(v.ends_at)}"></div></div>
+        <div class="fld"><label for="of_pri">Priority</label><input class="in" id="of_pri" type="number" min="-100" max="100" step="1" inputmode="numeric" value="${v.priority}"><small>When two offers fit the same items, the higher number goes first.</small></div>
+        <label class="tg"><input type="checkbox" id="of_active" ${v.active ? 'checked' : ''}> Offer is on</label>
+      </div>
+      <div class="dr-foot"><button type="button" class="btn ln" data-close>Cancel</button><button class="btn" id="ofSave">${isNew ? 'Create offer' : 'Save changes'}</button></div></form>`, { guard: true });
+    $$('[data-close]', dr).forEach(b => b.onclick = requestClose);
+    const val = id => { const s = $(`#${id}`, dr).value.trim(); return s === '' ? null : Number(s); };
+    const type = () => $('[name="of_type"]:checked', dr).value;
+    const scope = () => $('[name="of_scope"]:checked', dr).value;
+    function body() {
+      const t = type(), sc = scope();
+      const targets = sc === 'brands' ? $$('[name="of_brand"]:checked', dr).map(c => c.value) : sc === 'categories' ? $$('[name="of_cat"]:checked', dr).map(c => c.value) : sc === 'products' ? $$('[name="of_prod"]:checked', dr).map(c => c.value) : [];
+      const b = { id: isNew ? null : o.id, type: t, applies_to: sc, targets, title: $('#of_title', dr).value.trim(), title_ar: $('#of_title_ar', dr).value.trim(),
+        combine_codes: $('#of_codes', dr).checked, active: $('#of_active', dr).checked, starts_at: $('#of_start', dr).value, ends_at: $('#of_end', dr).value, priority: val('of_pri') ?? 0 };
+      if (t === 'bogo') Object.assign(b, { buy_qty: val('of_buy'), get_qty: val('of_get'), percent: val('of_pct') });
+      if (t === 'bundle') Object.assign(b, { buy_qty: val('of_n'), amount: val('of_price') });
+      if (t === 'spend') Object.assign(b, { min_spend: val('of_min'), [$('#of_kind', dr).value]: val('of_val') });
+      if (t === 'gift') Object.assign(b, { gift_product_id: val('of_gift'), buy_qty: val('of_gbuy'), min_spend: val('of_gmin') ?? 0 });
+      return b;
+    }
+    // The title follows the settings until the admin types their own.
+    let ownTitle = !isNew && v.title && v.title !== offerTitle(v, products);
+    const titleIn = $('#of_title', dr);
+    titleIn.addEventListener('input', () => { ownTitle = titleIn.value.trim() !== ''; });
+    function sync() {
+      const t = type(), sc = scope();
+      $$('[data-for]', dr).forEach(x => x.hidden = x.dataset.for !== t);
+      $$('[data-scope]', dr).forEach(x => x.hidden = x.dataset.scope !== sc);
+      $('#of_valL', dr).textContent = $('#of_kind', dr).value === 'percent' ? 'Percentage off (%)' : 'Amount off (EGP)';
+      if (!ownTitle) { const b = body(); titleIn.value = offerTitle({ ...b, buy_qty: b.buy_qty || 1, targets: b.targets }, products); }
+    }
+    $('#of', dr).addEventListener('input', e => { if (e.target !== titleIn && e.target.id !== 'of_title_ar' && e.target.id !== 'of_q') sync(); });
+    $('#of', dr).addEventListener('change', e => { if (e.target !== titleIn) sync(); });
+    sync();
+    $('#of_q', dr).addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); $$('.of-prods [data-n]', dr).forEach(x => x.hidden = !!q && !x.dataset.n.includes(q)); });
+    bindTranslate($('.tr-btn', dr), () => [[titleIn, $('#of_title_ar', dr)]]);
+    $('#of', dr).onsubmit = async e => {
+      e.preventDefault();
+      const btn = $('#ofSave', dr), err = $('#ofErr', dr);
+      err.hidden = true; btn.disabled = true;
+      try {
+        await db.saveOffer(body());
+        toast(isNew ? 'Offer created' : 'Changes saved');
+        closeDrawer();
+        if (location.hash.startsWith('#/offers')) viewOffers($('#view'), viewToken);
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btn.disabled = false; }
     };
   }
 
@@ -1650,7 +1809,7 @@
     };
   }
 
-  const VIEWS = { overview: viewOverview, analytics: viewAnalytics, orders: viewOrders, products: viewProducts, customers: viewCustomers, discounts: viewDiscounts, home: viewHome, popups: viewPopups, themes: viewThemes };
+  const VIEWS = { overview: viewOverview, analytics: viewAnalytics, orders: viewOrders, products: viewProducts, customers: viewCustomers, discounts: viewDiscounts, offers: viewOffers, home: viewHome, popups: viewPopups, themes: viewThemes };
 
   // ------------------------------------------------------------ start
   let hashBound = false;

@@ -26,8 +26,11 @@
   async function renderSummary() {
     const box = $('#summary'); if (!box) return;
     const run = ++summaryRun;
-    const lines = await A.cartLines(), t = A.totals(lines, cfg, area);
+    const lines = await A.cartLines();
     if (!lines.length) return renderEmpty();
+    const q = await A.cartOffers(lines);
+    if (run !== summaryRun) return;
+    const t = A.totals(lines, cfg, area, q.discount);
     let discount = 0;
     if (appliedCode) {
       let d;
@@ -35,11 +38,12 @@
       catch (err) { d = { error: err.message }; }
       if (run !== summaryRun) return; // a newer update has taken over
       if (d.error) { appliedCode = null; renderCode(d.error); }
-      else if (t.shipping === null && d.shipping) { discount = d.discount; t.subtotal = d.subtotal; t.total = d.subtotal - d.discount; } // area not chosen yet
-      else { discount = d.discount; t.shipping = d.shipping; t.total = d.total; t.subtotal = d.subtotal; }
+      else if (t.shipping === null && d.shipping) { discount = d.discount; t.total = t.net - d.discount; } // area not chosen yet
+      else { discount = d.discount; t.shipping = d.shipping; t.total = d.total; }
     }
     box.innerHTML = `${lines.map(({ p, qty }) => `<div class="ci"><div class="thumb ph-${esc(p.category)}">${media(p)}</div><div class="ci-m"><b>${esc(A.pname(p))}</b><small>${esc(p.brand)} · ${qty} × ${fmt(p.price)}</small></div><b>${fmt(p.price * qty)}</b></div>`).join('')}
       <div style="height:12px"></div><div class="tot"><span>Subtotal</span><span>${fmt(t.subtotal)}</span></div>
+      ${A.offerLines(q)}
       ${discount ? `<div class="tot disc"><span>Discount (${esc(appliedCode)})</span><span>−${fmt(discount)}</span></div>` : ''}
       <div class="tot"><span>Delivery</span><span>${t.shipping === null ? 'Choose your area' : t.shipping ? fmt(t.shipping) : 'Free'}</span></div>
       <div class="tot g"><span>Total</span><span>${fmt(t.total)}</span></div>`;
@@ -141,6 +145,7 @@
       <h1>Thank you, <em>${first}</em></h1>
       <p>Your order is in. We’ll call you to confirm, then it’s on its way to ${esc(o.area ? `${o.area}, ${o.city}` : o.city)}. Pay ${fmt(o.total)} in cash on delivery.</p>
       ${o.discount_code ? `<p>Discount code ${esc(o.discount_code)} applied.</p>` : ''}
+      ${o.gifts?.length ? `<p>${T.t('Free gift')}: ${o.gifts.map(g => esc((T.ar && g.name_ar) || g.name)).join(', ')}</p>` : ''}
       <div class="num">Order ${esc(o.number)}</div><br>
       <a class="btn dk" href="shop.html">Keep shopping</a>
       ${user ? `<p style="margin-top:14px"><a href="account.html#orders"><b>View my orders</b></a></p>` : `<p style="margin-top:14px"><a href="account.html?mode=signup"><b>Create an account</b></a> to check out faster next time.</p>`}</div>`;
