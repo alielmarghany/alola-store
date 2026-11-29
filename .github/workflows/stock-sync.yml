@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # to publish the download link
 
 jobs:
   build:
@@ -37,3 +37,14 @@ jobs:
         with:
           name: AlolaSync
           path: stock-sync/AlolaSync
+      - name: Publish a download link that works without signing in to GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path AlolaSync\* -DestinationPath AlolaSync.zip -Force
+          gh release delete stock-sync-latest --yes --cleanup-tag 2>$null
+          gh release create stock-sync-latest AlolaSync.zip --target $env:GITHUB_SHA --prerelease `
+            --title "Alola Stock Sync (latest)" `
+            --notes "Windows program for the shop PC. Unzip into C:\AlolaSync, put the sync key in config.json. Built from $env:GITHUB_SHA."
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't publish the download" }
