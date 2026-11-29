@@ -144,7 +144,12 @@ create table notifications (
 create table subscribers (email text primary key, created_at timestamptz not null default now());
 create table order_attempts (ip_hash text not null, at timestamptz not null default now());
 create index order_attempts_idx on order_attempts(ip_hash, at);
-create table admins (user_id uuid primary key);
+-- Dashboard logins. owner: everything. staff: orders, products (not prices) and customers' contact details,
+-- with no sales figures, analytics, marketing, store design or settings.
+create table admins (
+  user_id uuid primary key,
+  role text not null default 'owner' check (role in ('owner','staff'))
+);
 
 create table store_settings (
   id boolean primary key default true check (id), -- single row
@@ -266,6 +271,29 @@ $$ select exists (select 1 from admins where user_id = auth.uid()) $$;
 create function require_admin() returns void language plpgsql stable security definer set search_path = public as $$
 begin
   if not is_admin() then raise exception 'Not authorised' using errcode = '42501'; end if;
+end $$;
+
+create function is_owner() returns boolean language sql stable security definer set search_path = public as
+$$ select exists (select 1 from admins where user_id = auth.uid() and role = 'owner') $$;
+
+-- Staff get a plain message, not "Not authorised", which would sign them out of the dashboard.
+create function require_owner() returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  perform require_admin();
+  if not is_owner() then raise exception 'Only the store owner can do this'; end if;
+end $$;
+
+-- The signed-in dashboard user's role: owner, staff, or null.
+create function admin_role() returns text language sql stable security definer set search_path = public as
+$$ select role from admins where user_id = auth.uid() $$;
+
+-- Staff can edit products, but not their prices.
+create function guard_staff_prices() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if is_admin() and not is_owner() and (new.price is distinct from old.price or new.compare_at is distinct from old.compare_at) then
+    raise exception 'Only the store owner can change prices';
+  end if;
+  return new;
 end $$;
 
 create function order_number(p_id bigint) returns text language sql immutable set search_path = public as
@@ -723,7 +751,7 @@ declare
   v_to timestamptz := ((v_today + 1)::timestamp at time zone 'Africa/Cairo');
   v_prev timestamptz := v_from - make_interval(days => v_days);
 begin
-  perform require_admin();
+  perform require_owner();
   return jsonb_build_object(
     'days', v_days, 'from', v_from, 'to', v_to,
     'trackingSince', (select min(at) from events),
@@ -815,7 +843,7 @@ end $$;
 -- Every client with what they have bought, for exporting an ad audience (for example a Facebook custom audience).
 create function admin_customers_export() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return coalesce((select jsonb_agg(x order by x.spent desc) from (
     select c.name, c.email, c.phone, c.city, count(o.id) filter (where o.status <> 'cancelled') orders,
       coalesce(sum(o.total) filter (where o.status <> 'cancelled'), 0) spent,
@@ -826,7 +854,7 @@ end $$;
 -- The newsletter list, with where each email came from, for downloading.
 create function admin_subscribers_export() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return coalesce((select jsonb_agg(jsonb_build_object('email', s.email, 'created_at', s.created_at,
       'source', case when s.from_popup then 'Pop-up' else 'Website form' end, 'popup', coalesce(p.title, case when s.from_popup then 'Deleted pop-up' end))
     order by s.created_at desc) from subscribers s left join popups p on p.id = s.popup_id), '[]');
@@ -842,7 +870,7 @@ declare
   v_avg numeric;
   t record; y record; m record; lm record;
 begin
-  perform require_admin();
+  perform require_owner();
   select coalesce(sum(total), 0) revenue, count(*) orders into t from orders where status <> 'cancelled' and local_day = v_today;
   select coalesce(sum(total), 0) revenue into y from orders where status <> 'cancelled' and local_day = v_today - 1;
   select coalesce(sum(total), 0) revenue, count(*) orders into m from orders where status <> 'cancelled' and local_day between v_month and v_today;
@@ -870,7 +898,7 @@ end $$;
 
 create function admin_set_theme(p_theme text) returns text language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   if p_theme not in ('default','newyear','halloween','ramadan','eid') then raise exception 'Unknown theme'; end if;
   update store_settings set theme = p_theme where id; -- Supabase refuses updates without a where clause
   return p_theme;
@@ -939,7 +967,7 @@ declare
   v_box jsonb;
   v_out jsonb;
 begin
-  perform require_admin();
+  perform require_owner();
   if p_hero is null or jsonb_typeof(p_hero) = 'null' then
     update store_settings set hero = null where id;
     return null;
@@ -966,7 +994,7 @@ declare
   v_ends timestamptz;
   t text;
 begin
-  perform require_admin();
+  perform require_owner();
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Invalid pop-up'; end if;
   if btrim(coalesce(p->>'title', '')) = '' then raise exception 'Give the pop-up a title'; end if;
   if coalesce(p->>'kind', 'offer') <> 'newsletter' and btrim(coalesce(p->>'button_label', '')) <> '' and btrim(coalesce(p->>'button_link', '')) = '' then
@@ -1010,14 +1038,14 @@ end $$;
 
 create function admin_set_popup_active(p_id bigint, p_active boolean) returns void language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   update popups set active = p_active, updated_at = now() where id = p_id;
 end $$;
 
 -- Every pop-up with how often it was seen and clicked in the last 30 days.
 create function admin_list_popups() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object(
       'views', (select count(*) from events e where e.popup_id = p.id and e.type = 'popup_view' and e.at > now() - interval '30 days'),
       'clicks', (select count(*) from events e where e.popup_id = p.id and e.type = 'popup_click' and e.at > now() - interval '30 days'),
@@ -1059,7 +1087,7 @@ end $$;
 
 create function admin_import_sheet(p_rows jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return import_item_rows(p_rows);
 end $$;
 
@@ -1074,20 +1102,20 @@ create function admin_new_sync_key() returns text language plpgsql security defi
 declare
   v_key text := 'alola_sync_' || replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
 begin
-  perform require_admin();
+  perform require_owner();
   update stock_sync set key_hash = sync_key_hash(v_key), key_made_at = now() where id = 1;
   return v_key;
 end $$;
 
 create function admin_stop_sync() returns void language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   update stock_sync set key_hash = null where id = 1;
 end $$;
 
 create function admin_sync_status() returns jsonb language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return (select jsonb_build_object('on', key_hash is not null, 'key_made_at', key_made_at, 'last_at', last_at,
     'last_rows', last_rows, 'last_matched', last_matched, 'last_updated', last_updated) from stock_sync where id = 1);
 end $$;
@@ -1113,7 +1141,7 @@ declare
   v_starts timestamptz;
   v_ends timestamptz;
 begin
-  perform require_admin();
+  perform require_owner();
   if p_theme not in ('default','newyear','halloween','ramadan','eid') then raise exception 'Unknown theme'; end if;
   begin
     v_starts := p_starts::timestamp at time zone 'Africa/Cairo';
@@ -1212,6 +1240,7 @@ declare
   v_rows jsonb;
 begin
   perform require_admin();
+  if not is_owner() and p_sort = 'spent' then p_sort := 'recent'; end if; -- staff don't see what customers spend
   select count(*) into v_total from customers c
   where v_q = '' or c.name ilike v_like or c.email ilike v_like or c.phone ilike v_like or c.city ilike v_like;
 
@@ -1228,6 +1257,7 @@ begin
       max(o.created_at) desc nulls last, c.id desc
     limit v_size offset (greatest(p_page, 1) - 1) * v_size) x;
 
+  if not is_owner() then select coalesce(jsonb_agg(r - 'total_spent'), '[]') into v_rows from jsonb_array_elements(v_rows) r; end if;
   return jsonb_build_object('total', v_total, 'page', greatest(p_page, 1), 'size', v_size, 'rows', v_rows);
 end $$;
 
@@ -1239,13 +1269,13 @@ begin
     coalesce(sum(o.total) filter (where o.status <> 'cancelled'), 0) total_spent, max(o.created_at) last_order
   into c from customers cu left join orders o on o.customer_id = cu.id where cu.id = p_id group by cu.id;
   if not found then raise exception 'Customer not found'; end if;
-  return to_jsonb(c) || jsonb_build_object('orders', coalesce((select jsonb_agg(order_json(o) || jsonb_build_object('item_count', (select sum(qty) from order_items where order_id = o.id)) order by o.id desc) from orders o where o.customer_id = p_id), '[]'));
+  return (case when is_owner() then to_jsonb(c) else to_jsonb(c) - 'total_spent' end) || jsonb_build_object('orders', coalesce((select jsonb_agg(order_json(o) || jsonb_build_object('item_count', (select sum(qty) from order_items where order_id = o.id)) order by o.id desc) from orders o where o.customer_id = p_id), '[]'));
 end $$;
 
 -- Offers for the dashboard, with how often each was used and what it gave away (orders not cancelled).
 create function admin_list_offers() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   return coalesce((select jsonb_agg(to_jsonb(f) || jsonb_build_object(
       'gift_name', (select p.name from products p where p.id = f.gift_product_id),
       'orders', (select count(*) from orders o, jsonb_array_elements(o.offers) x where o.status <> 'cancelled' and x->>'id' = f.id::text),
@@ -1265,7 +1295,7 @@ declare
   t text;
   num constant text := '^[0-9]{1,7}$';
 begin
-  perform require_admin();
+  perform require_owner();
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Invalid offer'; end if;
   if v_type not in ('bogo','bundle','spend','gift') then raise exception 'Choose the kind of offer'; end if;
   if char_length(btrim(coalesce(p->>'title', ''))) < 3 then raise exception 'Give the offer a title customers will see'; end if;
@@ -1331,14 +1361,14 @@ end $$;
 
 create function admin_set_offer_active(p_id bigint, p_active boolean) returns void language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   update offers set active = p_active where id = p_id;
 end $$;
 
 -- Replaces the delivery areas with the list the PostEx function just fetched. Areas PostEx dropped are removed.
 create function admin_set_ship_areas(p_areas jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 begin
-  perform require_admin();
+  perform require_owner();
   if jsonb_typeof(p_areas) <> 'array' then raise exception 'No areas received from PostEx'; end if;
   if not exists (select 1 from jsonb_array_elements(p_areas) a where a->>'id' ~ '^[0-9]{1,9}$' and coalesce(a->>'gov_id', '') ~ '^[0-9]{1,9}$'
       and btrim(coalesce(a->>'name', '')) <> '' and btrim(coalesce(a->>'gov_name', '')) <> '') then
@@ -1382,29 +1412,30 @@ alter table offers enable row level security;
 alter table popups enable row level security; -- no policies: written by track(), read by admin_marketing()
 
 create policy "Live products are public" on products for select to anon, authenticated using (active or is_admin());
-create policy "Admins add products" on products for insert to authenticated with check (is_admin());
+create policy "Owners add products" on products for insert to authenticated with check (is_owner());
 create policy "Admins edit products" on products for update to authenticated using (is_admin()) with check (is_admin());
-create policy "Admins delete products" on products for delete to authenticated using (is_admin());
-create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_admin());
-create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_admin());
-create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_admin()) with check (is_admin());
-create policy "Admins delete discount codes" on discount_codes for delete to authenticated using (is_admin());
-create policy "Admins read theme schedule" on theme_schedule for select to authenticated using (is_admin());
-create policy "Admins delete theme schedule" on theme_schedule for delete to authenticated using (is_admin());
+create policy "Owners delete products" on products for delete to authenticated using (is_owner());
+create trigger products_staff_prices before update on products for each row execute function guard_staff_prices();
+create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_owner());
+create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_owner());
+create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_owner()) with check (is_owner());
+create policy "Admins delete discount codes" on discount_codes for delete to authenticated using (is_owner());
+create policy "Admins read theme schedule" on theme_schedule for select to authenticated using (is_owner());
+create policy "Admins delete theme schedule" on theme_schedule for delete to authenticated using (is_owner());
 create policy "Settings are public" on store_settings for select to anon, authenticated using (true);
 create policy "Brand logos are public" on brand_logos for select to anon, authenticated using (true);
 create policy "Live pop-ups are public" on popups for select to anon, authenticated
-  using (is_admin() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
-create policy "Admins delete pop-ups" on popups for delete to authenticated using (is_admin());
-create policy "Admins add brand logos" on brand_logos for insert to authenticated with check (is_admin());
-create policy "Admins change brand logos" on brand_logos for update to authenticated using (is_admin()) with check (is_admin());
-create policy "Admins remove brand logos" on brand_logos for delete to authenticated using (is_admin());
+  using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
+create policy "Admins delete pop-ups" on popups for delete to authenticated using (is_owner());
+create policy "Admins add brand logos" on brand_logos for insert to authenticated with check (is_owner());
+create policy "Admins change brand logos" on brand_logos for update to authenticated using (is_owner()) with check (is_owner());
+create policy "Admins remove brand logos" on brand_logos for delete to authenticated using (is_owner());
 create policy "Admins read notifications" on notifications for select to authenticated using (is_admin());
 create policy "Admins mark notifications read" on notifications for update to authenticated using (is_admin()) with check (is_admin());
 create policy "Customers read their own details" on customer_profiles for select to authenticated using (user_id = auth.uid());
 create policy "Live offers are public" on offers for select to anon, authenticated
-  using (is_admin() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
-create policy "Admins delete offers" on offers for delete to authenticated using (is_admin());
+  using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
+create policy "Admins delete offers" on offers for delete to authenticated using (is_owner());
 create policy "Delivery areas are public" on ship_areas for select to anon, authenticated using (true);
 create policy "Customers add their own details" on customer_profiles for insert to authenticated with check (user_id = auth.uid());
 create policy "Customers edit their own details" on customer_profiles for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -1423,7 +1454,8 @@ grant select, insert, update on customer_profiles to authenticated;
 grant select, insert, update, delete on discount_codes to authenticated;
 grant select, delete on theme_schedule to authenticated;
 grant usage on all sequences in schema public to authenticated;
-grant execute on function is_admin() to anon, authenticated;
+grant execute on function is_admin(), is_owner() to anon, authenticated;
+grant execute on function admin_role() to authenticated;
 grant execute on function place_order(jsonb), subscribe(text, bigint) to anon, authenticated;
 grant execute on function my_orders() to authenticated;
 grant execute on function preview_discount(text, jsonb, integer) to anon, authenticated;

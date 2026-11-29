@@ -148,6 +148,7 @@ window.AdminDB = (function () {
     signIn, signOut, hasAdminSession,
     analytics: () => rpc('admin_analytics'),
     marketing: days => rpc('admin_marketing', { p_days: days }),
+    role: () => rpc('admin_role'),
     offers: () => rpc('admin_list_offers'),
     saveOffer: p => rpc('admin_save_offer', { p }),
     setOfferActive: (id, active) => rpc('admin_set_offer_active', { p_id: id, p_active: active }),

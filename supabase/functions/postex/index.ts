@@ -72,13 +72,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'POST only' }, 405);
 
-  // Only dashboard admins.
+  // Only the store owner (staff logins can't change shipping settings).
   const auth = req.headers.get('Authorization') || '';
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: auth } },
   });
-  const { data: admin } = await sb.rpc('is_admin');
-  if (!admin) return reply({ error: 'Not authorised' }, 401);
+  const { data: role } = await sb.rpc('admin_role');
+  if (!role) return reply({ error: 'Not authorised' }, 401);
+  if (role !== 'owner') return reply({ ok: false, message: 'Only the store owner can do this' }, 403);
 
   try {
     const { action } = await req.json().catch(() => ({}));

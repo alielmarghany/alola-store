@@ -805,3 +805,43 @@ test('offers: buy X get Y, bundles, spend-and-save and gifts, worked out by the 
   await db.query('delete from offers');
   await db.query('update store_settings set free_shipping_over = 1000');
 });
+
+test('staff logins: orders, products and contacts, but no sales figures, prices or settings', async () => {
+  const STAFF = '55555555-5555-5555-5555-555555555555';
+  await db.query("insert into admins (user_id, role) values ($1, 'staff')", [STAFF]);
+  const staff = (t, p) => as('authenticated', STAFF, t, p);
+  assert.equal((await one(staff('select admin_role() r'))).r, 'staff');
+  assert.equal((await one(admin('select admin_role() r'))).r, 'owner');
+  assert.equal((await one(stranger('select admin_role() r'))).r, null);
+
+  // Allowed: orders, products, customers.
+  const orders = (await one(staff("select admin_list_orders('', '', 1) r"))).r;
+  assert.ok(orders.rows.length > 0);
+  await staff('select admin_get_order($1)', [orders.rows[0].id]);
+  await staff("select admin_set_order_status($1, 'confirmed')", [orders.rows[0].id]);
+  assert.ok((await one(staff('select admin_list_products() r'))).r.length > 0);
+  const p = await one(anon('select id, price, stock from products order by id limit 1'));
+  await staff('update products set stock = stock + 1 where id = $1', [p.id]);
+  assert.equal((await one(anon('select stock from products where id=$1', [p.id]))).stock, p.stock + 1);
+
+  // Customers without what they spend, even when sorting by it.
+  const cust = (await one(staff("select admin_list_customers('', 'spent', 1) r"))).r;
+  assert.ok(cust.rows.length > 0);
+  assert.ok(cust.rows.every(c => !('total_spent' in c)));
+  assert.ok(!('total_spent' in (await one(staff('select admin_get_customer($1) r', [cust.rows[0].id]))).r));
+  assert.ok('total_spent' in (await one(admin("select admin_list_customers('', 'recent', 1) r"))).r.rows[0]);
+
+  // Not allowed: prices, adding or deleting products, sales figures, marketing and settings.
+  await assert.rejects(staff('update products set price = price + 1 where id = $1', [p.id]), /Only the store owner/);
+  await assert.rejects(staff("insert into products (name, brand, category, price) values ('Staff item', 'Brand', 'Skincare', 10)"));
+  await staff('delete from products where id = $1', [p.id]); // silently refused by the access rules
+  assert.ok(await one(anon('select id from products where id=$1', [p.id])));
+  for (const q of ['select admin_analytics()', 'select admin_marketing(30)', 'select admin_customers_export()', 'select admin_subscribers_export()',
+    "select admin_set_theme('default')", 'select admin_list_popups()', 'select admin_list_offers()', "select admin_import_sheet('[]'::jsonb)",
+    "select admin_set_ship_areas('[]'::jsonb)", 'select admin_sync_status()']) {
+    await assert.rejects(staff(q), /Only the store owner/, q);
+  }
+  assert.equal((await staff('select * from discount_codes')).length, 0, 'no discount codes');
+  await assert.rejects(staff("insert into discount_codes (code, type, value) values ('STAFF', 'percent', 50)"));
+  await db.query('delete from admins where user_id = $1', [STAFF]);
+});

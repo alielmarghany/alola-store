@@ -87,11 +87,17 @@
   const MOB_NAV = ['overview', 'orders', 'products', 'customers']; // the phone's bottom bar; the rest go under More
   const NAV = [['overview', 'Overview'], ['analytics', 'Analytics'], ['orders', 'Orders'], ['products', 'Products'], ['customers', 'Customers'], ['discounts', 'Discounts'], ['offers', 'Offers'], ['home', 'Home page'], ['popups', 'Pop-ups'], ['themes', 'Themes']];
   const notif = { unread: 0, rows: [], pop: false };
+  // Staff logins see orders, products and customers only. The database enforces the same limits.
+  let ROLE = 'owner';
+  const STAFF_NAV = ['orders', 'products', 'customers'];
+  const isOwner = () => ROLE === 'owner';
+  const navList = () => isOwner() ? NAV : NAV.filter(([k]) => STAFF_NAV.includes(k));
+  const homeView = () => isOwner() ? 'overview' : 'orders';
 
   function renderShell() {
     app.innerHTML = `<div class="shell">
-      <aside class="nav"><a class="brand" href="#/overview"><img src="../assets/logo.png" alt="Alola" width="117" height="42"></a>
-        ${NAV.map(([k, l]) => `<a class="it${MOB_NAV.includes(k) ? '' : ' nav-x'}" href="#/${k}" data-nav="${k}">${I[k]}<span>${l}</span>${k === 'orders' ? '<span class="cnt" id="pendingCnt" hidden></span>' : ''}</a>`).join('')}
+      <aside class="nav"><a class="brand" href="#/${homeView()}"><img src="../assets/logo.png" alt="Alola" width="117" height="42"></a>
+        ${navList().map(([k, l]) => `<a class="it${MOB_NAV.includes(k) ? '' : ' nav-x'}" href="#/${k}" data-nav="${k}">${I[k]}<span>${l}</span>${k === 'orders' ? '<span class="cnt" id="pendingCnt" hidden></span>' : ''}</a>`).join('')}
         <button class="it mob-only" id="navMore" aria-haspopup="dialog" aria-expanded="false">${I.more}<span>More</span></button>
         <div class="sp"></div>
         <a class="it side-only" href="../" target="_blank" rel="noopener">${I.store}<span>View store</span></a>
@@ -102,7 +108,7 @@
         <div id="view"></div></main></div><div id="drawerRoot"></div>
       <div class="sheet-root" id="moreSheet" hidden><div class="sheet-ov" data-sheet-close></div>
         <div class="sheet" role="dialog" aria-modal="true" aria-label="More pages"><div class="sheet-grip" aria-hidden="true"></div>
-          ${NAV.filter(([k]) => !MOB_NAV.includes(k)).map(([k, l]) => `<a class="sh-it" href="#/${k}" data-more="${k}">${I[k]}<span>${l}</span></a>`).join('')}
+          ${navList().filter(([k]) => !MOB_NAV.includes(k)).map(([k, l]) => `<a class="sh-it" href="#/${k}" data-more="${k}">${I[k]}<span>${l}</span></a>`).join('')}
           <hr><a class="sh-it" href="../" target="_blank" rel="noopener">${I.store}<span>View store</span></a>
           <button class="sh-it" id="logout2">${I.out}<span>Log out</span></button></div></div>`;
     $('#logout').onclick = $('#logout2').onclick = async () => { await db.signOut().catch(() => {}); stopLive(); renderLogin(); };
@@ -132,14 +138,14 @@
     // Moving to another page would close a form with unsaved edits: ask first, and stay put if the admin says no.
     if (unsaved()) {
       const target = location.hash;
-      history.replaceState(null, '', lastHash || '#/overview');
+      history.replaceState(null, '', lastHash || `#/${homeView()}`);
       confirmDiscard().then(ok => { if (ok) { drawer.dirty = false; page.dirty = false; location.hash = target; } });
       return;
     }
     lastHash = location.hash;
     page.dirty = false;
     const [, name, id] = location.hash.match(/^#\/(\w+)(?:\/(\d+))?/) || [];
-    const key = VIEWS[name] ? name : 'overview';
+    const key = navList().some(([k]) => k === name) ? name : homeView();
     $$('[data-nav]').forEach(a => { const on = a.dataset.nav === key; a.classList.toggle('it', true); a.classList.toggle('cur', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
     $('#navMore')?.classList.toggle('cur', !MOB_NAV.includes(key));
     $$('[data-more]').forEach(a => { const on = a.dataset.more === key; a.classList.toggle('cur', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
@@ -690,8 +696,8 @@
   async function viewOrders(el, token, freshId) {
     if (!$('#oq', el)) {
       el.innerHTML = `<div class="bar"><input class="in grow" id="oq" type="search" placeholder="Search name, email, phone or order number" aria-label="Search orders" value="${esc(ordersState.q)}">
-        <select class="in" id="ost" aria-label="Filter by status"><option value="">All statuses</option>${STATUSES.map(s => `<option value="${s}" ${ordersState.status === s ? 'selected' : ''}>${cap(s)}</option>`).join('')}</select><div style="flex:1"></div><button class="btn ln" id="pxSet">${I.truck} PostEx</button><button class="btn ln rc-chip" id="rcSet"></button></div><div id="olist"><div class="skeleton" style="height:360px"></div></div>`;
-      drawPrintChip(); $('#rcSet').onclick = openPrintSettings; $('#pxSet').onclick = openPostex;
+        <select class="in" id="ost" aria-label="Filter by status"><option value="">All statuses</option>${STATUSES.map(s => `<option value="${s}" ${ordersState.status === s ? 'selected' : ''}>${cap(s)}</option>`).join('')}</select><div style="flex:1"></div>${isOwner() ? `<button class="btn ln" id="pxSet">${I.truck} PostEx</button>` : ''}<button class="btn ln rc-chip" id="rcSet"></button></div><div id="olist"><div class="skeleton" style="height:360px"></div></div>`;
+      drawPrintChip(); $('#rcSet').onclick = openPrintSettings; if ($('#pxSet')) $('#pxSet').onclick = openPostex;
       $('#oq').oninput = debounce(e => { ordersState.q = e.target.value; ordersState.page = 1; viewOrders(el, viewToken); });
       $('#ost').onchange = e => { ordersState.status = e.target.value; ordersState.page = 1; viewOrders(el, viewToken); };
     }
@@ -870,10 +876,10 @@
   const productsState = { q: '', rows: [] };
   async function viewProducts(el, token) {
     if (!$('#pq', el)) {
-      el.innerHTML = `<div class="bar"><input class="in grow" id="pq" type="search" placeholder="Search name, brand or code" aria-label="Search products" value="${esc(productsState.q)}"><div style="flex:1"></div><button class="btn ln" id="impP">${I.sheet} Update from sheet</button><button class="btn" id="addP">${I.plus} Add product</button></div><div id="plist"><div class="skeleton" style="height:360px"></div></div>`;
+      el.innerHTML = `<div class="bar"><input class="in grow" id="pq" type="search" placeholder="Search name, brand or code" aria-label="Search products" value="${esc(productsState.q)}"><div style="flex:1"></div>${isOwner() ? `<button class="btn ln" id="impP">${I.sheet} Update from sheet</button><button class="btn" id="addP">${I.plus} Add product</button>` : ''}</div><div id="plist"><div class="skeleton" style="height:360px"></div></div>`;
       $('#pq').oninput = e => { productsState.q = e.target.value; drawProducts(); };
-      $('#addP').onclick = () => openProductForm(null);
-      $('#impP').onclick = openSheetImport;
+      if ($('#addP')) $('#addP').onclick = () => openProductForm(null);
+      if ($('#impP')) $('#impP').onclick = openSheetImport;
     }
     try { const rows = await db.products(); if (token !== viewToken) return; productsState.rows = rows; }
     catch (e) { return fail(e); }
@@ -890,7 +896,7 @@
         <td class="hide-m hide-s">${esc(p.category)}</td><td class="r num nowrap">${fmt(p.price)}${p.compare_at ? `<small><s>${fmt(p.compare_at)}</s></small>` : ''}</td>
         <td>${p.stock <= 0 ? '<span class="st st-out">Sold out</span>' : p.stock <= 10 ? `<span class="st st-low">${p.stock} left</span>` : `<span class="num">${p.stock}</span>`}</td>
         <td class="hide-m hide-s r num">${p.sold.toLocaleString()}</td><td class="hide-m"><span class="st st-${p.active ? 'live' : 'hidden'}">${p.active ? 'Live' : 'Hidden'}</span></td>
-        <td><div class="acts"><button data-edit="${p.id}" aria-label="Edit ${esc(p.name)}">Edit</button><button class="del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button></div></td></tr>`).join('')}
+        <td><div class="acts"><button data-edit="${p.id}" aria-label="Edit ${esc(p.name)}">Edit</button>${isOwner() ? `<button class="del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button>` : ''}</div></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card empty"><b>${q ? 'No products match' : 'No products yet'}</b>${q ? 'Try a different search.' : 'Add your first product to start selling.'}</div>`;
     $$('[data-edit]', list).forEach(b => b.onclick = () => openProductForm(productsState.rows.find(p => p.id === Number(b.dataset.edit))));
     $$('[data-del]', list).forEach(b => b.onclick = async () => {
@@ -1012,8 +1018,8 @@
         <div class="fld"><label for="f_name_ar">Name in Arabic</label><input class="in" id="f_name_ar" dir="rtl" maxlength="120" value="${esc(v.name_ar)}"></div>
         <div class="f2"><div class="fld"><label for="f_brand">Brand</label><input class="in" id="f_brand" required maxlength="60" list="brandList" value="${esc(v.brand)}"><datalist id="brandList">${brands.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
           <div class="fld"><label for="f_category">Category</label><select class="in" id="f_category">${['Skincare', 'Makeup', 'Hair', 'Fragrance'].map(c => `<option ${v.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
-        <div class="f3"><div class="fld"><label for="f_price">Price (EGP)</label><input class="in" id="f_price" type="number" min="1" step="1" inputmode="numeric" required value="${v.price}"></div>
-          <div class="fld"><label for="f_compare">Original price</label><input class="in" id="f_compare" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" value="${v.compare_at ?? ''}"></div>
+        <div class="f3"><div class="fld"><label for="f_price">Price (EGP)</label><input class="in" id="f_price" type="number" min="1" step="1" inputmode="numeric" required value="${v.price}" ${isOwner() ? '' : 'readonly title="Only the store owner can change prices"'}></div>
+          <div class="fld"><label for="f_compare">Original price</label><input class="in" id="f_compare" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" value="${v.compare_at ?? ''}" ${isOwner() ? '' : 'readonly title="Only the store owner can change prices"'}></div>
           <div class="fld"><label for="f_stock">Stock</label><input class="in" id="f_stock" type="number" min="0" step="1" inputmode="numeric" required value="${v.stock}"></div></div>
         <div class="fld"><label for="f_tag">Label on card</label><select class="in" id="f_tag">${[['', 'None'], ['New', 'New'], ['Best seller', 'Best seller']].map(([k, l]) => `<option value="${k}" ${v.tag === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <label class="tg"><input type="checkbox" id="f_active" ${v.active ? 'checked' : ''}> Show in store</label>
@@ -1076,7 +1082,7 @@
   async function viewCustomers(el, token) {
     if (!$('#cq', el)) {
       el.innerHTML = `<div class="bar"><input class="in grow" id="cq" type="search" placeholder="Search name, email, phone or city" aria-label="Search customers" value="${esc(custState.q)}">
-        <select class="in" id="cs" aria-label="Sort customers">${[['recent', 'Latest order'], ['spent', 'Total spent'], ['orders', 'Most orders'], ['name', 'Name A–Z']].map(([k, l]) => `<option value="${k}" ${custState.sort === k ? 'selected' : ''}>Sort: ${l}</option>`).join('')}</select></div><div id="clist"><div class="skeleton" style="height:360px"></div></div>`;
+        <select class="in" id="cs" aria-label="Sort customers">${[['recent', 'Latest order'], ...(isOwner() ? [['spent', 'Total spent']] : []), ['orders', 'Most orders'], ['name', 'Name A–Z']].map(([k, l]) => `<option value="${k}" ${custState.sort === k ? 'selected' : ''}>Sort: ${l}</option>`).join('')}</select></div><div id="clist"><div class="skeleton" style="height:360px"></div></div>`;
       $('#cq').oninput = debounce(e => { custState.q = e.target.value; custState.page = 1; viewCustomers(el, viewToken); });
       $('#cs').onchange = e => { custState.sort = e.target.value; custState.page = 1; viewCustomers(el, viewToken); };
     }
@@ -1085,8 +1091,8 @@
     if (token !== viewToken) return;
     $('#sub').textContent = `${d.total.toLocaleString()} client${d.total === 1 ? '' : 's'}`;
     const list = $('#clist');
-    list.innerHTML = d.rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Client</th><th>Phone</th><th class="hide-m">Governorate</th><th class="hide-m">Address</th><th class="r">Orders</th><th class="r">Spent</th><th class="hide-m">Last order</th></tr></thead><tbody>
-      ${d.rows.map(c => `<tr class="click" data-cid="${c.id}" tabindex="0"><td><b>${esc(c.name)}</b><small>${esc(c.email)}</small></td><td class="nowrap">${esc(c.phone)}</td><td class="hide-m">${esc(c.city)}</td><td class="hide-m">${esc(c.address)}</td><td class="r num">${c.order_count}</td><td class="r num nowrap">${fmt(c.total_spent)}</td><td class="hide-m nowrap">${day(c.last_order)}</td></tr>`).join('')}
+    list.innerHTML = d.rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Client</th><th>Phone</th><th class="hide-m">Governorate</th><th class="hide-m">Address</th><th class="r">Orders</th>${isOwner() ? '<th class="r">Spent</th>' : ''}<th class="hide-m">Last order</th></tr></thead><tbody>
+      ${d.rows.map(c => `<tr class="click" data-cid="${c.id}" tabindex="0"><td><b>${esc(c.name)}</b><small>${esc(c.email)}</small></td><td class="nowrap">${esc(c.phone)}</td><td class="hide-m">${esc(c.city)}</td><td class="hide-m">${esc(c.address)}</td><td class="r num">${c.order_count}</td>${isOwner() ? `<td class="r num nowrap">${fmt(c.total_spent)}</td>` : ''}<td class="hide-m nowrap">${day(c.last_order)}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="card empty"><b>No clients found</b>Clients appear here after their first order.</div>';
     if (d.rows.length) list.append(pager(custState, d.total, d.size, () => viewCustomers(el, viewToken)));
     bindRows(list, '[data-cid]', r => openCustomer(Number(r.dataset.cid)));
@@ -1095,7 +1101,7 @@
     let c;
     try { c = await db.customer(id); } catch (e) { return fail(e); }
     const dr = openDrawer(`<div class="dr-h"><div><h2>${esc(c.name)}</h2><div style="color:var(--mute)">Client since ${day(c.created_at)}</div></div>${closeBtn}</div>
-      <div class="mini"><div><b class="num">${c.order_count}</b><span>Orders</span></div><div><b class="num">${Number(c.total_spent).toLocaleString('en-US')}</b><span>EGP spent</span></div><div><b class="num">${c.order_count ? Math.round(c.total_spent / c.order_count).toLocaleString('en-US') : 0}</b><span>EGP average</span></div></div>
+      <div class="mini"><div><b class="num">${c.order_count}</b><span>Orders</span></div>${isOwner() ? `<div><b class="num">${Number(c.total_spent).toLocaleString('en-US')}</b><span>EGP spent</span></div><div><b class="num">${c.order_count ? Math.round(c.total_spent / c.order_count).toLocaleString('en-US') : 0}</b><span>EGP average</span></div>` : ''}</div>
       <div class="card"><h2>Contact details</h2><dl class="kv"><dt>Phone</dt><dd><a href="tel:${esc(c.phone.replace(/[^+\d]/g, ''))}">${esc(c.phone)}</a></dd><dt>Email</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd><dt>Governorate</dt><dd>${esc(c.city)}</dd><dt>Address</dt><dd>${esc(c.address)}</dd><dt>Last order</dt><dd>${when(c.last_order)}</dd></dl></div>
       <div class="card"><h2>Order history</h2><div class="rows">${c.orders.map(o => `<button class="rw" style="width:100%;text-align:left" data-oid="${o.id}"><span><b>${o.number}</b><small>${day(o.created_at)} · ${o.item_count} item${o.item_count === 1 ? '' : 's'}</small></span><span style="display:flex;gap:10px;align-items:center">${badge(o.status)}<b class="num nowrap">${fmt(o.total)}</b></span></button>`).join('') || '<div style="color:var(--mute)">No orders yet.</div>'}</div></div>`);
     $$('[data-oid]', dr).forEach(b => b.onclick = () => openOrder(Number(b.dataset.oid)));
@@ -1815,6 +1821,7 @@
   let hashBound = false;
   async function start() {
     if (!(await db.hasAdminSession().catch(() => false))) return renderLogin();
+    ROLE = (await db.role().catch(() => null)) || 'staff';
     renderShell();
     if (!hashBound) { addEventListener('hashchange', route); hashBound = true; }
     route();
