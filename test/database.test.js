@@ -806,7 +806,7 @@ test('offers: buy X get Y, bundles, spend-and-save and gifts, worked out by the 
   await db.query('update store_settings set free_shipping_over = 1000');
 });
 
-test('staff logins: orders, products and contacts, but no sales figures, prices or settings', async () => {
+test('staff logins: orders, products and contacts, but no sales figures or settings', async () => {
   const STAFF = '55555555-5555-5555-5555-555555555555';
   await db.query("insert into admins (user_id, role) values ($1, 'staff')", [STAFF]);
   const staff = (t, p) => as('authenticated', STAFF, t, p);
@@ -831,8 +831,10 @@ test('staff logins: orders, products and contacts, but no sales figures, prices 
   assert.ok(!('total_spent' in (await one(staff('select admin_get_customer($1) r', [cust.rows[0].id]))).r));
   assert.ok('total_spent' in (await one(admin("select admin_list_customers('', 'recent', 1) r"))).r.rows[0]);
 
-  // Not allowed: prices, adding or deleting products, sales figures, marketing and settings.
-  await assert.rejects(staff('update products set price = price + 1 where id = $1', [p.id]), /Only the store owner/);
+  // Not allowed: adding or deleting products, sales figures, marketing and settings.
+  await staff('update products set price = price + 1 where id = $1', [p.id]);
+  assert.equal((await one(anon('select price from products where id=$1', [p.id]))).price, p.price + 1, 'staff can change prices');
+  await staff('update products set price = $2 where id = $1', [p.id, p.price]);
   await assert.rejects(staff("insert into products (name, brand, category, price) values ('Staff item', 'Brand', 'Skincare', 10)"));
   await staff('delete from products where id = $1', [p.id]); // silently refused by the access rules
   assert.ok(await one(anon('select id from products where id=$1', [p.id])));

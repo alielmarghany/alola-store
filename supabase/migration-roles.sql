@@ -14,13 +14,6 @@ end $$;
 create or replace function admin_role() returns text language sql stable security definer set search_path = public as
 $$ select role from admins where user_id = auth.uid() $$;
 
-create or replace function guard_staff_prices() returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  if is_admin() and not is_owner() and (new.price is distinct from old.price or new.compare_at is distinct from old.compare_at) then
-    raise exception 'Only the store owner can change prices';
-  end if;
-  return new;
-end $$;
 
 create or replace function admin_marketing(p_days integer default 30) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare
@@ -483,7 +476,6 @@ drop policy "Admins add products" on products;
 create policy "Owners add products" on products for insert to authenticated with check (is_owner());
 drop policy "Admins delete products" on products;
 create policy "Owners delete products" on products for delete to authenticated using (is_owner());
-create trigger products_staff_prices before update on products for each row execute function guard_staff_prices();
 alter policy "Admins read discount codes" on discount_codes using (is_owner());
 alter policy "Admins add discount codes" on discount_codes with check (is_owner());
 alter policy "Admins edit discount codes" on discount_codes using (is_owner()) with check (is_owner());
@@ -497,6 +489,6 @@ alter policy "Admins remove brand logos" on brand_logos using (is_owner());
 alter policy "Admins delete offers" on offers using (is_owner());
 alter policy "Live offers are public" on offers using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
 alter policy "Live pop-ups are public" on popups using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
-revoke all on function is_owner(), require_owner(), admin_role(), guard_staff_prices() from public, anon, authenticated;
+revoke all on function is_owner(), require_owner(), admin_role() from public, anon, authenticated;
 grant execute on function is_owner() to anon, authenticated;
 grant execute on function admin_role() to authenticated;

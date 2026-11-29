@@ -144,7 +144,7 @@ create table notifications (
 create table subscribers (email text primary key, created_at timestamptz not null default now());
 create table order_attempts (ip_hash text not null, at timestamptz not null default now());
 create index order_attempts_idx on order_attempts(ip_hash, at);
--- Dashboard logins. owner: everything. staff: orders, products (not prices) and customers' contact details,
+-- Dashboard logins. owner: everything. staff: orders, products and customers' contact details,
 -- with no sales figures, analytics, marketing, store design or settings.
 create table admins (
   user_id uuid primary key,
@@ -286,15 +286,6 @@ end $$;
 -- The signed-in dashboard user's role: owner, staff, or null.
 create function admin_role() returns text language sql stable security definer set search_path = public as
 $$ select role from admins where user_id = auth.uid() $$;
-
--- Staff can edit products, but not their prices.
-create function guard_staff_prices() returns trigger language plpgsql security definer set search_path = public as $$
-begin
-  if is_admin() and not is_owner() and (new.price is distinct from old.price or new.compare_at is distinct from old.compare_at) then
-    raise exception 'Only the store owner can change prices';
-  end if;
-  return new;
-end $$;
 
 create function order_number(p_id bigint) returns text language sql immutable set search_path = public as
 $$ select 'ALO-' || (10000 + p_id) $$;
@@ -1415,7 +1406,6 @@ create policy "Live products are public" on products for select to anon, authent
 create policy "Owners add products" on products for insert to authenticated with check (is_owner());
 create policy "Admins edit products" on products for update to authenticated using (is_admin()) with check (is_admin());
 create policy "Owners delete products" on products for delete to authenticated using (is_owner());
-create trigger products_staff_prices before update on products for each row execute function guard_staff_prices();
 create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_owner());
 create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_owner());
 create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_owner()) with check (is_owner());
