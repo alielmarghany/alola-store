@@ -126,6 +126,17 @@ def _headings(grid, overrides):
     return None, None
 
 
+def _fit(kind, c, body):
+    """How well a column's values fit a kind: different codes, numbers, or any text for names."""
+    vals = [r[c] for r in body if c < len(r) and r[c] not in (None, '')]
+    if kind == 'code':
+        codes = [code_of(v) for v in vals]
+        return len({x for x in codes if x and re.fullmatch(r'[\w-]{1,40}', x) and re.search(r'\d', x)})
+    if kind in ('stock', 'price'):
+        return sum(1 for v in vals if num(v) is not None)
+    return sum(1 for v in vals if num(v) is None)  # names are words, not numbers
+
+
 def _pick(kind, heads, kinds, body):
     """The data column for a kind of heading.
 
@@ -136,15 +147,7 @@ def _pick(kind, heads, kinds, body):
     """
     filled = sum(1 for r in body if any(v not in (None, '') for v in r)) or 1
     width = max((len(r) for r in body), default=0)
-
-    def score(c):
-        vals = [r[c] for r in body if c < len(r) and r[c] not in (None, '')]
-        if kind == 'code':
-            codes = [code_of(v) for v in vals]
-            return len({x for x in codes if x and re.fullmatch(r'[\w-]{1,40}', x) and re.search(r'\d', x)})
-        if kind in ('stock', 'price'):
-            return sum(1 for v in vals if num(v) is not None)
-        return len(vals)
+    score = lambda c: _fit(kind, c, body)
     own = max(heads, key=score)
     if score(own) >= filled * 0.3:
         return own
@@ -164,16 +167,34 @@ def rows_from_grid(grid, overrides=None):
     if head is None:
         raise SheetError('Couldn’t find the column headings. The sheet needs a code column (كود الصنف) '
                          'and a stock column (الرصيد or الكمية).')
-    kinds = [kind_of(c, overrides) for c in head]
+    kinds0 = [kind_of(c, overrides) for c in head]
     body = [r for r in grid[start:] if not is_header([kind_of(c, overrides) for c in r])]
     sample = body[:300]
-    col = {}
-    for k in ('code', 'stock', 'price', 'name'):
-        heads = [i for i, x in enumerate(kinds) if x == k]
-        if heads:
-            c = _pick(k, heads, kinds, sample)
-            if c is not None and c not in col.values():
-                col[k] = c
+    width = max([len(r) for r in sample] + [len(kinds0)])
+
+    def place(shift):
+        """Columns for each kind if every heading sits `shift` columns from its values."""
+        kinds = [None] * width
+        for i, k in enumerate(kinds0):
+            if 0 <= i + shift < width:
+                kinds[i + shift] = k
+        col = {}
+        for k in ('code', 'stock', 'price', 'name'):
+            heads = [i for i, x in enumerate(kinds) if x == k]
+            if heads:
+                c = _pick(k, heads, kinds, sample)
+                if c is not None and c not in col.values():
+                    col[k] = c
+        if 'code' not in col:
+            return col, (0, 0, 0)
+        fits = sum(1 for k, c in col.items() if _fit(k, c, sample) > 0)
+        return col, (1, fits)
+
+    # E-Stock's Excel export puts extra cells (the store's name and code) at the start of the
+    # heading row, so every heading sits a few columns away from its values. Each shift is tried,
+    # and the one where the code column holds codes (and the most other columns fit) wins.
+    # No shift wins a tie.
+    col, _ = max((place(sh) for sh in sorted(range(-8, 9), key=abs)), key=lambda x: x[1])
     if 'code' not in col:
         raise SheetError('No item codes were found under the headings.')
     cell = lambda r, k: r[col[k]] if k in col and col[k] < len(r) else None

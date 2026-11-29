@@ -90,6 +90,26 @@ class Reading(unittest.TestCase):
         data = sheet.rows_from_grid(grid)
         self.assertEqual([(r['code'], r['stock']) for r in data['rows']], [('14872', 16), ('14873', 6), ('12232', 2)])
 
+    def test_estock_excel_export_with_headings_shifted(self):
+        # Exactly as E-Stock 5.4 saved it (photo of the client's stock.xls): the heading row starts
+        # with the company, store name, store code and its label, so every heading is 4 columns
+        # right of its values. الكود is in M but the codes are in I; الكمية is in I but stock is in E.
+        grid = [
+            ['العلا ستور'],
+            ['الشركة', 'اسم المخزن', 1, 'كود المخزن', 'إجمالي البيع', 'إجمالي التكلفة', 'البيع', 'التكلفة',
+             'الكمية', 'الوحده', 'الشركة', 'اسم الصنف', 'الكود'],
+            [560.0, 410.20, 35.0, 25.64, 16.0, 'قطعة', 'فلورمار', 'ema whitening medium', 14872.0],
+            [210.0, 153.75, 35.0, 25.62, 6.0, 'قطعة', 'فلورمار', 'ema whitening soft', 14873.0],
+            [230.86, 173.83, 115.43, 86.91, 2.0, 'قطعة', 'فلورمار', 'LOREAL ELVIVE', 12232.0],
+            [1015.0, 760.0, 35.0, 26.2, 29.0, 'قطعة', 'فلورمار', 'rosberry kohl', 14129.0],
+            [140.0, 110.0, 140.0, 110.0, 1.0, 'قطعة', 'فلورمار', '3q beauty', 17799.0],
+            [5000.0, 4000.0, 590.95, 484.68, 22.0, 'قطعة', 'بيوديرما', 'ACM cream', 3840.0],
+        ]
+        data = sheet.rows_from_grid(grid)
+        got = [(r['code'], r['stock'], r['name']) for r in data['rows']]
+        self.assertEqual(got[:3], [('14872', 16, 'ema whitening medium'), ('14873', 6, 'ema whitening soft'), ('12232', 2, 'LOREAL ELVIVE')])
+        self.assertEqual(got[-1][:2], ('3840', 22))
+
     def test_headings_split_over_two_rows(self):
         grid = [['كود', 'اسم', 'الرصيد'], ['الصنف', 'الصنف', 'الحالي'], ['A1', 'x', 3], ['A2', 'y', 4]]
         self.assertEqual([r['stock'] for r in sheet.rows_from_grid(grid)['rows']], [3, 4])

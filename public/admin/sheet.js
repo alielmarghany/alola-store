@@ -76,8 +76,10 @@ window.SheetImport = (function () {
       const at = grid.slice(0, 40).findIndex(r => isHeader(r.map(kindOf)));
       if (at < 0) continue;
       const kinds = grid[at].map(kindOf);
-      const col = k => kinds.indexOf(k);
-      const rows = grid.slice(at + 1).filter(r => !isHeader(r.map(kindOf))).map(r => ({
+      const body = grid.slice(at + 1).filter(r => !isHeader(r.map(kindOf)));
+      const shift = bestShift(kinds, body.slice(0, 300));
+      const col = k => kinds.indexOf(k) < 0 ? -1 : kinds.indexOf(k) + shift;
+      const rows = body.map(r => ({
         code: code(r[col('code')]),
         name: col('name') >= 0 ? String(r[col('name')] ?? '').trim() : '',
         price: col('price') >= 0 ? num(r[col('price')]) : null,
@@ -86,6 +88,26 @@ window.SheetImport = (function () {
       return finish(rows, kinds, 'excel');
     }
     throw new Error('Couldn’t find the column headings. The sheet needs a code column (كود الصنف) and a price (سعر البيع) or stock (الرصيد) column.');
+  }
+
+  // E-Stock's Excel export starts the heading row with extra cells (the store's name and code), so
+  // every heading sits a few columns right of its values. Each shift is tried; the one where the
+  // code column holds codes and the most other columns fit wins, and no shift wins a tie.
+  function bestShift(kinds, body) {
+    const fit = (kind, c) => {
+      const vals = body.map(r => r[c]).filter(v => v !== '' && v !== null && v !== undefined);
+      if (kind === 'code') return new Set(vals.map(code).filter(x => /^[\w-]{1,40}$/.test(x) && /\d/.test(x))).size;
+      if (kind === 'stock' || kind === 'price') return vals.filter(v => num(v) !== null).length;
+      return vals.filter(v => num(v) === null).length;
+    };
+    let best = 0, bestScore = -1;
+    for (const sh of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -7, 7, -8, 8]) {
+      const at = k => kinds.indexOf(k) < 0 ? -1 : kinds.indexOf(k) + sh;
+      if (at('code') < 0 || !fit('code', at('code'))) continue;
+      const score = ['code', 'stock', 'price', 'name'].filter(k => at(k) >= 0 && fit(k, at(k)) > 0).length;
+      if (score > bestScore) { best = sh; bestScore = score; }
+    }
+    return best;
   }
 
   // ---------------------------------------- PDF
