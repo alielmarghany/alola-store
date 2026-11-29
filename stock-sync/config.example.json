@@ -39,7 +39,8 @@
     },
     {
       "do": "click_text",
-      "text": "بحث"
+      "text": "بحث",
+      "timeout": 20
     },
     {
       "do": "wait",
@@ -47,7 +48,8 @@
     },
     {
       "do": "click_text",
-      "text": "معاينة طباعة"
+      "text": "معاينة طباعة",
+      "timeout": 30
     },
     {
       "do": "wait",

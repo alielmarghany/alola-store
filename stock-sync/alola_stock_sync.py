@@ -234,57 +234,99 @@ class EStock:
             raise SyncError(f'Step {i} has an unknown "do": {do!r}')
         time.sleep(float(step.get('after', 0.7)))
 
-    def controls(self):
-        """Every control in E-Stock's windows and the window in front, as (name, control, backend)."""
+    def tops(self, backend):
+        """E-Stock's windows, plus the window in front (a dialog it opened)."""
+        d = self.Desktop(backend=backend)
+        tops = [w for w in d.windows(visible_only=True) if re.match(self.es['window_title'], w.window_text() or '')]
+        try:
+            act = d.window(active_only=True).wrapper_object()
+            if all(act.handle != t.handle for t in tops) and not self.is_console(act):
+                tops.insert(0, act)
+        except Exception:
+            pass
+        return tops
+
+    @staticmethod
+    def is_console(w):
+        try:
+            return w.class_name() == 'ConsoleWindowClass' or 'cmd.exe' in (w.window_text() or '').lower()
+        except Exception:
+            return False
+
+    SKIP = ('DataGrid', 'Table', 'List', 'Tree', 'DataItem', 'ListItem', 'TreeItem', 'Document')
+
+    def controls(self, backend):
+        """Every named control in E-Stock, as (name, control).
+
+        win32 sees real buttons and is fast. uia also sees toolbar buttons and tabs, but walking a
+        table of 3,000 items is very slow, so tables and lists are skipped.
+        """
         out = []
-        for backend in ('uia', 'win32'):
-            try:
-                d = self.Desktop(backend=backend)
-                tops = [w for w in d.windows(visible_only=True)
-                        if re.match(self.es['window_title'], w.window_text() or '')]
-                try:
-                    act = d.window(active_only=True).wrapper_object()
-                    if all(act.handle != t.handle for t in tops):
-                        tops.insert(0, act)
-                except Exception:
-                    pass
-                for top in tops:
-                    for c in [top] + top.descendants():
-                        try:
-                            name = c.window_text() or ''
-                            if not name and backend == 'uia':
-                                name = c.element_info.name or ''
-                        except Exception:
+        for top in self.tops(backend):
+            if backend == 'win32':
+                nodes = [top] + top.descendants()
+            else:
+                nodes, todo = [], [top]
+                while todo and len(nodes) < 4000:
+                    n = todo.pop()
+                    nodes.append(n)
+                    try:
+                        if n.element_info.control_type in self.SKIP:
                             continue
-                        if name.strip():
-                            out.append((name, c, backend))
-            except Exception as e:
-                log.info('  couldn’t list the controls with %s: %s', backend, e)
+                        todo.extend(n.children())
+                    except Exception:
+                        pass
+            for c in nodes:
+                try:
+                    name = c.window_text() or ''
+                    if not name and backend == 'uia':
+                        name = c.element_info.name or ''
+                except Exception:
+                    continue
+                if name.strip():
+                    out.append((name, c))
         return out
 
-    def click_text(self, text, timeout, step=None):
-        """Clicks a button, menu item or tab by the words on it.
+    @staticmethod
+    def key(text):
+        """A name compared loosely: no stretched letters, spaces, & marks or ال at the start of words."""
+        words = [sheet.norm(w) for w in str(text).replace('&', '').split()]
+        return ''.join(w[2:] if w.startswith('ال') and len(w) > 4 else w for w in words)
 
-        Names are compared loosely: stretched letters (بـحـث), spaces, & shortcut marks and
-        letter forms (أ/ا, ة/ه) don't matter. An exact name wins over one that only contains it.
+    def click_text(self, text, timeout, step=None):
+        """Clicks a button, menu item, tab or toolbar button by the words on it.
+
+        Names are compared loosely: stretched letters (بـحـث), spaces, & shortcut marks, letter
+        forms (أ/ا, ة/ه) and ال don't matter, so معاينة طباعة finds معاينة الطباعة.
+        An exact name wins over one that only contains it. Buttons win over other controls.
         """
-        want = sheet.norm(text.replace('&', ''))
+        want = self.key(text)
         end = time.time() + timeout
+        seen = {}
         while True:
-            exact, partial = None, None
-            for name, ctl, backend in self.controls():
-                have = sheet.norm(name.replace('&', ''))
-                if have == want:
-                    exact = exact or ctl
-                elif len(want) >= 3 and want in have and len(have) <= len(want) + 12:
-                    partial = partial or ctl
-            ctl = exact or partial
-            if ctl is not None:
+            for backend in ('win32', 'uia'):
                 try:
-                    ctl.click_input()
-                except Exception:
-                    ctl.invoke()
-                return
+                    found = self.controls(backend)
+                except Exception as e:
+                    log.info('  couldn’t list the controls with %s: %s', backend, e)
+                    continue
+                seen[backend] = found
+                exact = [c for n, c in found if self.key(n) == want]
+                part = [c for n, c in found if len(want) >= 3 and want in self.key(n) and len(self.key(n)) <= len(want) + 12]
+                for ctl in exact + part:
+                    try:
+                        if not ctl.is_visible():
+                            continue
+                    except Exception:
+                        pass
+                    try:
+                        ctl.click_input()
+                    except Exception:
+                        try:
+                            ctl.invoke()
+                        except Exception:
+                            continue
+                    return
             if time.time() > end:
                 break
             time.sleep(1)
@@ -292,8 +334,9 @@ class EStock:
             log.info('  "%s" not found by name; clicking at x=%s, y=%s instead', text, step['x'], step['y'])
             self.mouse.click(button='left', coords=self.point(step))
             return
-        names = sorted({n.strip() for n, _, _ in self.controls()})
-        log.info('  names on the screen now: %s', ' | '.join(names[:200]))
+        for backend, found in seen.items():
+            names = sorted({n.strip() for n, _ in found})
+            log.info('  %s names on the screen (%d): %s', backend, len(names), ' | '.join(names[:150]))
         raise SyncError(f'Couldn’t find "{text}" on the screen. The names that were on the screen are in logs\\sync.log.')
 
     def press_ok(self, timeout):
@@ -384,6 +427,15 @@ def export(cfg):
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     started = time.time()
     es = EStock(cfg)
+    console = None
+    if os.name == 'nt':
+        try:  # the black window must not cover E-Stock while it is clicked
+            import ctypes
+            console = ctypes.windll.kernel32.GetConsoleWindow() or None
+            if console:
+                ctypes.windll.user32.ShowWindow(console, 6)  # minimize
+        except Exception:
+            console = None
     try:
         es.open()
         for i, step in enumerate(cfg['steps'], 1):
@@ -402,6 +454,12 @@ def export(cfg):
             es.close()
         except Exception:
             pass
+        if console:
+            try:
+                import ctypes
+                ctypes.windll.user32.ShowWindow(console, 9)  # restore
+            except Exception:
+                pass
 
 
 def wait_for_file(path, after, timeout):
@@ -672,7 +730,7 @@ def main(argv):
             es.win = es.find(cfg['estock']['window_title'], 5)
             r = es.win.rectangle()
             lines = []
-            for name, c, backend in es.controls():
+            for name, c, backend in [(n, c, b) for b in ('win32', 'uia') for n, c in es.controls(b)]:
                 try:
                     cr = c.rectangle()
                     where = f'x={cr.left - r.left + cr.width() // 2}, y={cr.top - r.top + cr.height() // 2}'
