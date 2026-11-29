@@ -61,6 +61,7 @@ Do the export by hand once in E-Stock and write down each click: which menu, whi
 | Step | What it does |
 |---|---|
 | `{"do": "focus"}` | Brings E-Stock to the front |
+| `{"do": "maximize"}` | Makes E-Stock fill the screen, so `click` points land in the same place every time |
 | `{"do": "click_text", "text": "التقارير"}` | Clicks the button, menu or tab with these exact words |
 | `{"do": "click", "x": 120, "y": 45}` | Clicks a point, measured from E-Stock's top-left corner. Add `"double": true` for a double-click |
 | `{"do": "menu", "path": "التقارير->أرصدة الأصناف"}` | Picks from a classic menu bar |
@@ -81,6 +82,8 @@ To find click points and button names, open E-Stock and run:
 ```
 AlolaStockSync-cli.exe pick
 ```
+
+With a report open, `AlolaStockSync-cli.exe names` saves the name and position of every button E-Stock shows to `logs\names.txt`. A `click_text` step can also have `x` and `y`: they're used when the name isn't found.
 
 Hold the mouse over each thing you would click. Every 2 seconds it prints a step for that spot, ready to copy. `click_text` keeps working if the window moves or changes size, so use it when a name is shown. Use `click` with x and y when there's no name.
 

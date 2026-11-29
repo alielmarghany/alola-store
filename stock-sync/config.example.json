@@ -22,6 +22,9 @@
       "do": "focus"
     },
     {
+      "do": "maximize"
+    },
+    {
       "do": "keys",
       "keys": "{ESC}{ESC}",
       "optional": true

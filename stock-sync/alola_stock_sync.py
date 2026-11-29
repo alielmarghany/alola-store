@@ -10,6 +10,7 @@ and sends them to the online store. Only stock changes on the website, never pri
   AlolaStockSync.exe upload F   send an export file you made yourself
   AlolaStockSync.exe pick       helps you set up the clicks: shows where the mouse is over E-Stock
   AlolaStockSync.exe windows    lists open windows, to find E-Stock's window title
+  AlolaStockSync.exe names      saves every button name in E-Stock, and where it is, to logs\\names.txt
 
 Settings are in config.json next to the program. See README.md.
 """
@@ -191,6 +192,11 @@ class EStock:
             time.sleep(float(step.get('seconds', 1)))
         elif do == 'focus':
             self.focus()
+        elif do == 'maximize':
+            try:
+                self.win.maximize()
+            except Exception:
+                pass
         elif do == 'keys':
             self.keyboard.send_keys(step['keys'], pause=float(step.get('pause', 0.05)))
         elif do == 'type':
@@ -204,7 +210,7 @@ class EStock:
             else:
                 self.mouse.click(button=button, coords=coords)
         elif do == 'click_text':
-            self.click_text(step['text'], float(step.get('timeout', 15)))
+            self.click_text(step['text'], float(step.get('timeout', 15)), step)
         elif do == 'menu':
             try:
                 self.win.menu_select(step['path'])
@@ -228,25 +234,67 @@ class EStock:
             raise SyncError(f'Step {i} has an unknown "do": {do!r}')
         time.sleep(float(step.get('after', 0.7)))
 
-    def click_text(self, text, timeout):
-        """Clicks a button, menu item or tab by the words on it, in whichever window is in front."""
-        end = time.time() + timeout
-        while True:
-            for backend in ('uia', 'win32'):
+    def controls(self):
+        """Every control in E-Stock's windows and the window in front, as (name, control, backend)."""
+        out = []
+        for backend in ('uia', 'win32'):
+            try:
+                d = self.Desktop(backend=backend)
+                tops = [w for w in d.windows(visible_only=True)
+                        if re.match(self.es['window_title'], w.window_text() or '')]
                 try:
-                    top = self.Desktop(backend=backend).window(active_only=True)
-                    ctl = top.child_window(title=text, found_index=0)
-                    if ctl.exists(timeout=0.5):
-                        try:
-                            ctl.click_input()
-                        except Exception:
-                            ctl.invoke()
-                        return
+                    act = d.window(active_only=True).wrapper_object()
+                    if all(act.handle != t.handle for t in tops):
+                        tops.insert(0, act)
                 except Exception:
                     pass
+                for top in tops:
+                    for c in [top] + top.descendants():
+                        try:
+                            name = c.window_text() or ''
+                            if not name and backend == 'uia':
+                                name = c.element_info.name or ''
+                        except Exception:
+                            continue
+                        if name.strip():
+                            out.append((name, c, backend))
+            except Exception as e:
+                log.info('  couldn’t list the controls with %s: %s', backend, e)
+        return out
+
+    def click_text(self, text, timeout, step=None):
+        """Clicks a button, menu item or tab by the words on it.
+
+        Names are compared loosely: stretched letters (بـحـث), spaces, & shortcut marks and
+        letter forms (أ/ا, ة/ه) don't matter. An exact name wins over one that only contains it.
+        """
+        want = sheet.norm(text.replace('&', ''))
+        end = time.time() + timeout
+        while True:
+            exact, partial = None, None
+            for name, ctl, backend in self.controls():
+                have = sheet.norm(name.replace('&', ''))
+                if have == want:
+                    exact = exact or ctl
+                elif len(want) >= 3 and want in have and len(have) <= len(want) + 12:
+                    partial = partial or ctl
+            ctl = exact or partial
+            if ctl is not None:
+                try:
+                    ctl.click_input()
+                except Exception:
+                    ctl.invoke()
+                return
             if time.time() > end:
-                raise SyncError(f'Couldn’t find "{text}" on the screen.')
-            time.sleep(0.5)
+                break
+            time.sleep(1)
+        if step and 'x' in step and 'y' in step:
+            log.info('  "%s" not found by name; clicking at x=%s, y=%s instead', text, step['x'], step['y'])
+            self.mouse.click(button='left', coords=self.point(step))
+            return
+        names = sorted({n.strip() for n, _, _ in self.controls()})
+        log.info('  names on the screen now: %s', ' | '.join(names[:200]))
+        raise SyncError(f'Couldn’t find "{text}" on the screen. The names that were on the screen are in logs\\sync.log.')
 
     def press_ok(self, timeout):
         """Waits for a message box (such as "Export completed") and presses OK. Fine if none comes."""
@@ -578,6 +626,13 @@ def gui(cfg):
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ''
+    if os.name == 'nt':
+        try:  # show Arabic in the black window instead of boxes
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            sys.stdout.reconfigure(encoding='utf-8')
+        except Exception:
+            pass
     frozen_windowed = getattr(sys, 'frozen', False) and not cmd
     setup_logging(console=not frozen_windowed)
     cfg = load_config()
@@ -612,6 +667,22 @@ def main(argv):
             pick(cfg)
         elif cmd == 'windows':
             list_windows()
+        elif cmd == 'names':
+            es = EStock(cfg)
+            es.win = es.find(cfg['estock']['window_title'], 5)
+            r = es.win.rectangle()
+            lines = []
+            for name, c, backend in es.controls():
+                try:
+                    cr = c.rectangle()
+                    where = f'x={cr.left - r.left + cr.width() // 2}, y={cr.top - r.top + cr.height() // 2}'
+                except Exception:
+                    where = ''
+                lines.append(f'{backend:5} {name.strip()!r:50} {where}')
+            out = os.path.join(LOGS, 'names.txt')
+            with open(out, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(lines))
+            print(f'{len(lines)} names saved to {out}')
         else:
             print(__doc__)
             return 2
