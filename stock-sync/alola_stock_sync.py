@@ -93,12 +93,14 @@ def save_state(st):
 
 def setup_logging(console=True):
     os.makedirs(LOGS, exist_ok=True)
-    log.setLevel(logging.INFO)
+    log.setLevel(logging.DEBUG)  # details go to the log file only
     fh = logging.handlers.RotatingFileHandler(os.path.join(LOGS, 'sync.log'), maxBytes=1_000_000, backupCount=5, encoding='utf-8')
+    fh.setLevel(logging.DEBUG)
     fh.setFormatter(logging.Formatter('%(asctime)s  %(levelname)-7s %(message)s'))
     log.addHandler(fh)
     if console and sys.stdout:
         sh = logging.StreamHandler(sys.stdout)
+        sh.setLevel(logging.INFO)
         sh.setFormatter(logging.Formatter('%(asctime)s  %(message)s', '%H:%M:%S'))
         log.addHandler(sh)
 
@@ -288,6 +290,35 @@ class EStock:
         return out
 
     @staticmethod
+    def hidden(ctl):
+        try:
+            return not ctl.is_visible()
+        except Exception:
+            return False
+
+    @staticmethod
+    def press(ctl):
+        for how in ('click_input', 'invoke', 'select', 'click'):
+            try:
+                getattr(ctl, how)()
+                return True
+            except Exception:
+                continue
+        return False
+
+    def legacy_click(self, text):
+        """The first way this program looked for names: an exact name in the window in front."""
+        for backend in ('uia', 'win32'):
+            try:
+                top = self.Desktop(backend=backend).window(active_only=True)
+                ctl = top.child_window(title=text, found_index=0)
+                if ctl.exists(timeout=0.5) and self.press(ctl.wrapper_object()):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    @staticmethod
     def key(text):
         """A name compared loosely: no stretched letters, spaces, & marks or ال at the start of words."""
         words = [sheet.norm(w) for w in str(text).replace('&', '').split()]
@@ -313,20 +344,13 @@ class EStock:
                 seen[backend] = found
                 exact = [c for n, c in found if self.key(n) == want]
                 part = [c for n, c in found if len(want) >= 3 and want in self.key(n) and len(self.key(n)) <= len(want) + 12]
-                for ctl in exact + part:
-                    try:
-                        if not ctl.is_visible():
-                            continue
-                    except Exception:
-                        pass
-                    try:
-                        ctl.click_input()
-                    except Exception:
-                        try:
-                            ctl.invoke()
-                        except Exception:
-                            continue
-                    return
+                # Ones Windows calls visible first. Menu dropdown items often say they're hidden
+                # when they aren't, so the rest are tried too.
+                for ctl in sorted(exact, key=self.hidden) + sorted(part, key=self.hidden):
+                    if self.press(ctl):
+                        return
+            if self.legacy_click(text):
+                return
             if time.time() > end:
                 break
             time.sleep(1)
@@ -336,7 +360,7 @@ class EStock:
             return
         for backend, found in seen.items():
             names = sorted({n.strip() for n, _ in found})
-            log.info('  %s names on the screen (%d): %s', backend, len(names), ' | '.join(names[:150]))
+            log.debug('  %s names on the screen (%d): %s', backend, len(names), ' | '.join(names[:300]))
         raise SyncError(f'Couldn’t find "{text}" on the screen. The names that were on the screen are in logs\\sync.log.')
 
     def press_ok(self, timeout):
