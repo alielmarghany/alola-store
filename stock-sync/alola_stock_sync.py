@@ -372,8 +372,15 @@ class EStock:
             except Exception:
                 boxes = []
             if boxes:
-                self.focus(boxes[0])
+                box = boxes[0]
+                try:
+                    said = ' '.join(t for c in box.children() for t in [c.window_text()] if t and c.class_name() == 'Static')
+                except Exception:
+                    said = ''
+                self.focus(box)
                 self.keyboard.send_keys('{ENTER}')
+                if re.search(r'fail|error|فشل|خطأ', said, re.I):
+                    raise SyncError(f'E-Stock said: "{said.strip()}". If stock.xls is open in Excel, close it.')
                 return
             time.sleep(1)
         log.info('  no message box came up')
@@ -395,7 +402,7 @@ class EStock:
 
     def save_as(self, step):
         """Fills in a Save dialog with export_file, presses Enter and says yes to replacing the old file."""
-        path = self.cfg['export_file']
+        path = getattr(self, 'target', None) or self.cfg['export_file']
         title = step.get('title', '.*(Save|Export|حفظ|تصدير|Speichern).*')
         dlg = self.find(title, float(step.get('timeout', 30)))
         self.focus(dlg)
@@ -452,7 +459,7 @@ class EStock:
 
 
 def export(cfg):
-    """Runs E-Stock's export and returns the time the new file was written."""
+    """Runs E-Stock's export and returns the file it saved."""
     path = cfg['export_file']
     if not cfg['steps']:
         # No steps: E-Stock (or a person) makes the file. Only use it if it is fresh.
@@ -461,14 +468,20 @@ def export(cfg):
         age = time.time() - os.path.getmtime(path)
         if age > cfg['interval_minutes'] * 60 * 2:
             raise SyncError(f'The export file is {int(age // 60)} minutes old. Not sending old stock.')
-        return
+        return path
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-    try:  # no old file, so E-Stock doesn't ask to replace it
-        os.remove(path)
-    except OSError:
-        pass
+    # No old file, so E-Stock doesn't ask to replace it. If the old one can't be deleted, it's open
+    # in Excel and E-Stock couldn't save over it either ("Export failed"), so save to another name.
+    if not remove(path):
+        base, ext = os.path.splitext(path)
+        log.warning('%s is open in another program (Excel?), so this export is saved as %s-new%s. '
+                    'Close it so the next export can use the usual name.', path, base, ext)
+        path = f'{base}-new{ext}'
+        if not remove(path):
+            raise SyncError(f'{path} is open in another program, such as Excel. Close it and try again.')
     started = time.time()
     es = EStock(cfg)
+    es.target = path
     console = None
     if os.name == 'nt':
         try:  # the black window must not cover E-Stock while it is clicked
@@ -488,6 +501,7 @@ def export(cfg):
                     raise
                 log.info('  step %d skipped: %s', i, e)
         wait_for_file(path, started, cfg['export_wait_seconds'])
+        return path
     except Exception:
         es.screenshot('this error')
         raise
@@ -502,6 +516,17 @@ def export(cfg):
                 ctypes.windll.user32.ShowWindow(console, 9)  # restore
             except Exception:
                 pass
+
+
+def remove(path):
+    """Deletes a file. False if it's there but can't be deleted (open in Excel, say)."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+    return True
 
 
 def wait_for_file(path, after, timeout):
@@ -595,7 +620,7 @@ def sync_once(cfg, do_export=True, path=None):
         path = path or cfg['export_file']
         if do_export:
             log.info('Exporting stock from E-Stock')
-            export(cfg)
+            path = export(cfg) or path
         rows = plan(cfg, path, state)
         found = len(rows)
         if cfg.get('missing_is_zero'):
@@ -750,8 +775,8 @@ def main(argv):
                 time.sleep(load_config()['interval_minutes'] * 60)
         elif cmd == 'export':
             with Lock():
-                export(cfg)
-            print('Export saved to', cfg['export_file'])
+                saved = export(cfg)
+            print('Export saved to', saved)
         elif cmd == 'check':
             path = argv[2] if len(argv) > 2 else cfg['export_file']
             over = {k: v for k, v in (cfg.get('columns') or {}).items() if v}

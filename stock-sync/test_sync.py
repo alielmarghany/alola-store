@@ -176,6 +176,28 @@ class Sending(unittest.TestCase):
             with self.assertRaisesRegex(app.SyncError, 'missing from the export'):
                 app.add_missing(self.cfg, [{'code': 'C1', 'stock': 4}])
 
+    def test_a_locked_export_is_saved_under_another_name(self):
+        # stock.xls open in Excel can't be deleted or replaced: export to stock-new.xls instead.
+        target = os.path.join(os.path.dirname(self.csv), 'stock.xls')
+        cfg = app.merge(self.cfg, {'export_file': target, 'steps': [{'do': 'wait', 'seconds': 0}]})
+        seen = {}
+
+        class FakeEStock:
+            def __init__(s, cfg): pass
+            def open(s): pass
+            def run_step(s, i, step):
+                seen['target'] = s.target
+                with open(s.target, 'w') as f:
+                    f.write('x')
+            def close(s): pass
+            def screenshot(s, why): pass
+        locked = lambda p: os.path.basename(p) != 'stock.xls'
+        with mock.patch.object(app, 'EStock', FakeEStock), mock.patch.object(app, 'remove', locked), \
+                mock.patch.object(app, 'wait_for_file', lambda *a: None):
+            saved = app.export(cfg)
+        self.assertTrue(saved.endswith('stock-new.xls'))
+        self.assertEqual(seen['target'], saved)
+
     def test_refuses_an_export_much_smaller_than_the_last(self):
         app.save_state({'last_rows': 100})
         with self.assertRaisesRegex(app.SyncError, 'cut short'):
