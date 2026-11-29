@@ -87,9 +87,9 @@
   const MOB_NAV = ['overview', 'orders', 'products', 'customers']; // the phone's bottom bar; the rest go under More
   const NAV = [['overview', 'Overview'], ['analytics', 'Analytics'], ['orders', 'Orders'], ['products', 'Products'], ['customers', 'Customers'], ['discounts', 'Discounts'], ['offers', 'Offers'], ['home', 'Home page'], ['popups', 'Pop-ups'], ['themes', 'Themes']];
   const notif = { unread: 0, rows: [], pop: false };
-  // Staff logins see orders, products and customers only. The database enforces the same limits.
+  // Staff logins see orders, products, customers, discounts, offers and the home page. The database enforces the same limits.
   let ROLE = 'owner';
-  const STAFF_NAV = ['orders', 'products', 'customers'];
+  const STAFF_NAV = ['orders', 'products', 'customers', 'discounts', 'offers', 'home'];
   const isOwner = () => ROLE === 'owner';
   const navList = () => isOwner() ? NAV : NAV.filter(([k]) => STAFF_NAV.includes(k));
   const homeView = () => isOwner() ? 'overview' : 'orders';

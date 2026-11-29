@@ -144,8 +144,8 @@ create table notifications (
 create table subscribers (email text primary key, created_at timestamptz not null default now());
 create table order_attempts (ip_hash text not null, at timestamptz not null default now());
 create index order_attempts_idx on order_attempts(ip_hash, at);
--- Dashboard logins. owner: everything. staff: orders, products (adding, editing, deleting, prices, the item sheet)
--- and customers' contact details,
+-- Dashboard logins. owner: everything. staff: orders, products (adding, editing, deleting, prices, the item sheet),
+-- discount codes, offers, the home page and customers' contact details,
 -- with no sales figures, analytics, marketing, store design or settings.
 create table admins (
   user_id uuid primary key,
@@ -959,7 +959,7 @@ declare
   v_box jsonb;
   v_out jsonb;
 begin
-  perform require_owner();
+  perform require_admin();
   if p_hero is null or jsonb_typeof(p_hero) = 'null' then
     update store_settings set hero = null where id;
     return null;
@@ -1267,7 +1267,7 @@ end $$;
 -- Offers for the dashboard, with how often each was used and what it gave away (orders not cancelled).
 create function admin_list_offers() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
-  perform require_owner();
+  perform require_admin();
   return coalesce((select jsonb_agg(to_jsonb(f) || jsonb_build_object(
       'gift_name', (select p.name from products p where p.id = f.gift_product_id),
       'orders', (select count(*) from orders o, jsonb_array_elements(o.offers) x where o.status <> 'cancelled' and x->>'id' = f.id::text),
@@ -1287,7 +1287,7 @@ declare
   t text;
   num constant text := '^[0-9]{1,7}$';
 begin
-  perform require_owner();
+  perform require_admin();
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Invalid offer'; end if;
   if v_type not in ('bogo','bundle','spend','gift') then raise exception 'Choose the kind of offer'; end if;
   if char_length(btrim(coalesce(p->>'title', ''))) < 3 then raise exception 'Give the offer a title customers will see'; end if;
@@ -1353,7 +1353,7 @@ end $$;
 
 create function admin_set_offer_active(p_id bigint, p_active boolean) returns void language plpgsql security definer set search_path = public as $$
 begin
-  perform require_owner();
+  perform require_admin();
   update offers set active = p_active where id = p_id;
 end $$;
 
@@ -1407,10 +1407,10 @@ create policy "Live products are public" on products for select to anon, authent
 create policy "Admins add products" on products for insert to authenticated with check (is_admin());
 create policy "Admins edit products" on products for update to authenticated using (is_admin()) with check (is_admin());
 create policy "Admins delete products" on products for delete to authenticated using (is_admin());
-create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_owner());
-create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_owner());
-create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_owner()) with check (is_owner());
-create policy "Admins delete discount codes" on discount_codes for delete to authenticated using (is_owner());
+create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_admin());
+create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_admin());
+create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_admin()) with check (is_admin());
+create policy "Admins delete discount codes" on discount_codes for delete to authenticated using (is_admin());
 create policy "Admins read theme schedule" on theme_schedule for select to authenticated using (is_owner());
 create policy "Admins delete theme schedule" on theme_schedule for delete to authenticated using (is_owner());
 create policy "Settings are public" on store_settings for select to anon, authenticated using (true);
@@ -1418,15 +1418,15 @@ create policy "Brand logos are public" on brand_logos for select to anon, authen
 create policy "Live pop-ups are public" on popups for select to anon, authenticated
   using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
 create policy "Admins delete pop-ups" on popups for delete to authenticated using (is_owner());
-create policy "Admins add brand logos" on brand_logos for insert to authenticated with check (is_owner());
-create policy "Admins change brand logos" on brand_logos for update to authenticated using (is_owner()) with check (is_owner());
-create policy "Admins remove brand logos" on brand_logos for delete to authenticated using (is_owner());
+create policy "Admins add brand logos" on brand_logos for insert to authenticated with check (is_admin());
+create policy "Admins change brand logos" on brand_logos for update to authenticated using (is_admin()) with check (is_admin());
+create policy "Admins remove brand logos" on brand_logos for delete to authenticated using (is_admin());
 create policy "Admins read notifications" on notifications for select to authenticated using (is_admin());
 create policy "Admins mark notifications read" on notifications for update to authenticated using (is_admin()) with check (is_admin());
 create policy "Customers read their own details" on customer_profiles for select to authenticated using (user_id = auth.uid());
 create policy "Live offers are public" on offers for select to anon, authenticated
-  using (is_owner() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
-create policy "Admins delete offers" on offers for delete to authenticated using (is_owner());
+  using (is_admin() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
+create policy "Admins delete offers" on offers for delete to authenticated using (is_admin());
 create policy "Delivery areas are public" on ship_areas for select to anon, authenticated using (true);
 create policy "Customers add their own details" on customer_profiles for insert to authenticated with check (user_id = auth.uid());
 create policy "Customers edit their own details" on customer_profiles for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

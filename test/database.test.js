@@ -840,13 +840,21 @@ test('staff logins: orders, products and contacts, but no sales figures or setti
   assert.equal((await anon('select id from products where id=$1', [added.id])).length, 0);
   await assert.rejects(staff("select admin_import_sheet('[]'::jsonb)"), /no rows/, 'allowed in, refused only because the sheet is empty');
 
+  // Discount codes, offers and the home page.
+  await staff("insert into discount_codes (code, type, value) values ('STAFF10', 'percent', 10)");
+  assert.equal((await staff("select code from discount_codes where code = 'STAFF10'")).length, 1);
+  await staff("delete from discount_codes where code = 'STAFF10'");
+  const off = (await one(staff('select admin_save_offer($1::jsonb) r', [JSON.stringify({ type: 'bogo', title: 'Staff offer', buy_qty: 1, get_qty: 1, percent: 50, active: false })]))).r.id;
+  assert.ok((await one(staff('select admin_list_offers() r'))).r.some(o => o.id === Number(off)), 'staff see offers that are off too');
+  await staff('delete from offers where id = $1', [off]);
+  await staff("insert into brand_logos (brand, logo) values ('StaffBrand', 'https://example.com/x.png')");
+  await staff("delete from brand_logos where brand = 'StaffBrand'");
+
   // Not allowed: sales figures, marketing and settings.
   for (const q of ['select admin_analytics()', 'select admin_marketing(30)', 'select admin_customers_export()', 'select admin_subscribers_export()',
-    "select admin_set_theme('default')", 'select admin_list_popups()', 'select admin_list_offers()', 'select admin_new_sync_key()',
+    "select admin_set_theme('default')", 'select admin_list_popups()', 'select admin_new_sync_key()',
     "select admin_set_ship_areas('[]'::jsonb)", 'select admin_sync_status()']) {
     await assert.rejects(staff(q), /Only the store owner/, q);
   }
-  assert.equal((await staff('select * from discount_codes')).length, 0, 'no discount codes');
-  await assert.rejects(staff("insert into discount_codes (code, type, value) values ('STAFF', 'percent', 50)"));
   await db.query('delete from admins where user_id = $1', [STAFF]);
 });
