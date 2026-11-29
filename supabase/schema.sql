@@ -144,7 +144,8 @@ create table notifications (
 create table subscribers (email text primary key, created_at timestamptz not null default now());
 create table order_attempts (ip_hash text not null, at timestamptz not null default now());
 create index order_attempts_idx on order_attempts(ip_hash, at);
--- Dashboard logins. owner: everything. staff: orders, products and customers' contact details,
+-- Dashboard logins. owner: everything. staff: orders, products (adding, editing, deleting, prices, the item sheet)
+-- and customers' contact details,
 -- with no sales figures, analytics, marketing, store design or settings.
 create table admins (
   user_id uuid primary key,
@@ -1078,7 +1079,7 @@ end $$;
 
 create function admin_import_sheet(p_rows jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 begin
-  perform require_owner();
+  perform require_admin();
   return import_item_rows(p_rows);
 end $$;
 
@@ -1403,9 +1404,9 @@ alter table offers enable row level security;
 alter table popups enable row level security; -- no policies: written by track(), read by admin_marketing()
 
 create policy "Live products are public" on products for select to anon, authenticated using (active or is_admin());
-create policy "Owners add products" on products for insert to authenticated with check (is_owner());
+create policy "Admins add products" on products for insert to authenticated with check (is_admin());
 create policy "Admins edit products" on products for update to authenticated using (is_admin()) with check (is_admin());
-create policy "Owners delete products" on products for delete to authenticated using (is_owner());
+create policy "Admins delete products" on products for delete to authenticated using (is_admin());
 create policy "Admins read discount codes" on discount_codes for select to authenticated using (is_owner());
 create policy "Admins add discount codes" on discount_codes for insert to authenticated with check (is_owner());
 create policy "Admins edit discount codes" on discount_codes for update to authenticated using (is_owner()) with check (is_owner());

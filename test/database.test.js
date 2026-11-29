@@ -831,15 +831,18 @@ test('staff logins: orders, products and contacts, but no sales figures or setti
   assert.ok(!('total_spent' in (await one(staff('select admin_get_customer($1) r', [cust.rows[0].id]))).r));
   assert.ok('total_spent' in (await one(admin("select admin_list_customers('', 'recent', 1) r"))).r.rows[0]);
 
-  // Not allowed: adding or deleting products, sales figures, marketing and settings.
+  // Prices, adding and deleting products, and the item sheet.
   await staff('update products set price = price + 1 where id = $1', [p.id]);
   assert.equal((await one(anon('select price from products where id=$1', [p.id]))).price, p.price + 1, 'staff can change prices');
   await staff('update products set price = $2 where id = $1', [p.id, p.price]);
-  await assert.rejects(staff("insert into products (name, brand, category, price) values ('Staff item', 'Brand', 'Skincare', 10)"));
-  await staff('delete from products where id = $1', [p.id]); // silently refused by the access rules
-  assert.ok(await one(anon('select id from products where id=$1', [p.id])));
+  const added = await one(staff("insert into products (name, brand, category, price) values ('Staff item', 'Brand', 'Skincare', 10) returning id"));
+  await staff('delete from products where id = $1', [added.id]);
+  assert.equal((await anon('select id from products where id=$1', [added.id])).length, 0);
+  await assert.rejects(staff("select admin_import_sheet('[]'::jsonb)"), /no rows/, 'allowed in, refused only because the sheet is empty');
+
+  // Not allowed: sales figures, marketing and settings.
   for (const q of ['select admin_analytics()', 'select admin_marketing(30)', 'select admin_customers_export()', 'select admin_subscribers_export()',
-    "select admin_set_theme('default')", 'select admin_list_popups()', 'select admin_list_offers()', "select admin_import_sheet('[]'::jsonb)",
+    "select admin_set_theme('default')", 'select admin_list_popups()', 'select admin_list_offers()', 'select admin_new_sync_key()',
     "select admin_set_ship_areas('[]'::jsonb)", 'select admin_sync_status()']) {
     await assert.rejects(staff(q), /Only the store owner/, q);
   }

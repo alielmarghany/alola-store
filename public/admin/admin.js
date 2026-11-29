@@ -876,7 +876,7 @@
   const productsState = { q: '', rows: [] };
   async function viewProducts(el, token) {
     if (!$('#pq', el)) {
-      el.innerHTML = `<div class="bar"><input class="in grow" id="pq" type="search" placeholder="Search name, brand or code" aria-label="Search products" value="${esc(productsState.q)}"><div style="flex:1"></div>${isOwner() ? `<button class="btn ln" id="impP">${I.sheet} Update from sheet</button><button class="btn" id="addP">${I.plus} Add product</button>` : ''}</div><div id="plist"><div class="skeleton" style="height:360px"></div></div>`;
+      el.innerHTML = `<div class="bar"><input class="in grow" id="pq" type="search" placeholder="Search name, brand or code" aria-label="Search products" value="${esc(productsState.q)}"><div style="flex:1"></div><button class="btn ln" id="impP">${I.sheet} Update from sheet</button><button class="btn" id="addP">${I.plus} Add product</button></div><div id="plist"><div class="skeleton" style="height:360px"></div></div>`;
       $('#pq').oninput = e => { productsState.q = e.target.value; drawProducts(); };
       if ($('#addP')) $('#addP').onclick = () => openProductForm(null);
       if ($('#impP')) $('#impP').onclick = openSheetImport;
@@ -896,7 +896,7 @@
         <td class="hide-m hide-s">${esc(p.category)}</td><td class="r num nowrap">${fmt(p.price)}${p.compare_at ? `<small><s>${fmt(p.compare_at)}</s></small>` : ''}</td>
         <td>${p.stock <= 0 ? '<span class="st st-out">Sold out</span>' : p.stock <= 10 ? `<span class="st st-low">${p.stock} left</span>` : `<span class="num">${p.stock}</span>`}</td>
         <td class="hide-m hide-s r num">${p.sold.toLocaleString()}</td><td class="hide-m"><span class="st st-${p.active ? 'live' : 'hidden'}">${p.active ? 'Live' : 'Hidden'}</span></td>
-        <td><div class="acts"><button data-edit="${p.id}" aria-label="Edit ${esc(p.name)}">Edit</button>${isOwner() ? `<button class="del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button>` : ''}</div></td></tr>`).join('')}
+        <td><div class="acts"><button data-edit="${p.id}" aria-label="Edit ${esc(p.name)}">Edit</button><button class="del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">Delete</button></div></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card empty"><b>${q ? 'No products match' : 'No products yet'}</b>${q ? 'Try a different search.' : 'Add your first product to start selling.'}</div>`;
     $$('[data-edit]', list).forEach(b => b.onclick = () => openProductForm(productsState.rows.find(p => p.id === Number(b.dataset.edit))));
     $$('[data-del]', list).forEach(b => b.onclick = async () => {
@@ -915,9 +915,9 @@
         <div class="up"><label class="btn ln" style="cursor:pointer">Choose file<input type="file" id="i_file" accept=".xlsx,.xls,.csv,.pdf" class="sr"></label><span class="note" id="i_name"></span></div>
       </div>
       <div id="i_out"></div>
-      <div class="card" id="i_sync"><h2>Automatic stock sync</h2><p class="note">Loading…</p></div>`);
+      ${isOwner() ? '<div class="card" id="i_sync"><h2>Automatic stock sync</h2><p class="note">Loading…</p></div>' : ''}`);
     let sheet = null;
-    drawSync($('#i_sync', dr));
+    if (isOwner()) drawSync($('#i_sync', dr));
     $('#i_file', dr).onchange = async e => {
       const file = e.target.files[0]; e.target.value = '';
       if (!file) return;
