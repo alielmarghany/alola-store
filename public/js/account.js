@@ -89,11 +89,10 @@
     const user = await Acc.user();
     if (!user) return renderAuth();
     root.innerHTML = '<div class="empty">Loading your account…</div>';
-    let profile, orders, cfgGovs, areaList = [];
-    try { [profile, orders, areaList] = await Promise.all([Acc.profile(), Acc.myOrders(), A.areas()]); }
+    let profile, orders, govList = [], areaList = [];
+    try { [profile, orders, areaList, govList] = await Promise.all([Acc.profile(), Acc.myOrders(), A.areas(), A.govs()]); }
     catch { root.innerHTML = '<div class="empty"><h3>Your account could not load</h3><p>Please refresh the page.</p></div>'; return; }
     if (recovering) return; // a password reset link opened meanwhile: keep its form on screen
-    cfgGovs = A.GOVERNORATES;
     const first = (profile.name || '').split(' ')[0];
 
     root.innerHTML = `<div class="page-h acct-h"><div><h1>${first ? `${T.t('Hi,')} <em>${esc(first)}</em>` : 'My <em>account</em>'}</h1><p>${esc(user.email)}</p></div><button class="btn ln" id="logout">Log out</button></div>
@@ -103,7 +102,7 @@
           <form class="panel" id="pf" novalidate><h2>My details</h2><p class="sub" style="margin-bottom:12px">We’ll fill these in for you at checkout.</p>
             ${fld('name', 'Full name', `autocomplete="name" value="${esc(profile.name)}"`)}
             ${fld('phone', 'Phone', `type="tel" autocomplete="tel" placeholder="01X XXXX XXXX" value="${esc(profile.phone)}"`)}
-            ${areaList.length ? A.areaFields(areaList, profile) : `<div class="fld" id="f-city"><label for="city">Governorate</label><select class="in" id="city" autocomplete="address-level1"><option value="">Choose…</option>${cfgGovs.map(g => `<option value="${g}" ${g === profile.city ? 'selected' : ''}>${g}</option>`).join('')}</select><div class="err" id="e-city"></div></div>`}
+            ${areaList.length ? A.areaFields(areaList, profile) : A.govFields(govList, profile)}
             <div class="fld" id="f-address"><label for="address">Delivery address</label><textarea class="in" id="address" autocomplete="street-address" placeholder="Street, building, floor, apartment">${esc(profile.address)}</textarea><div class="err" id="e-address"></div></div>
             <button class="btn dk" style="width:100%" id="saveP">Save details</button></form>
           <form class="panel" id="pw" novalidate><h2>Change password</h2>${fld('password', 'New password', 'type="password" autocomplete="new-password"', 'At least 8 characters')}<button class="btn ln" style="width:100%" id="saveW">Update password</button></form>
@@ -116,6 +115,7 @@
       e.preventDefault();
       const p = { name: $('#name').value.trim(), phone: $('#phone').value.trim(), city: $('#city').value, address: $('#address').value.trim() };
       if (chosenArea) p.area_id = chosenArea()?.id ?? null;
+      else p.area_name = $('#area_name').value.trim();
       const errs = {};
       if (p.name.length < 2) errs.name = 'Please enter your full name';
       if (p.phone && !/^\+?[0-9][0-9 ()-]{6,18}$/.test(p.phone)) errs.phone = 'Please enter a valid phone number';

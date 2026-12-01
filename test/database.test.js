@@ -24,7 +24,7 @@ const anon = (t, p) => as('anon', null, t, p);
 const admin = (t, p) => as('authenticated', ADMIN, t, p);
 const stranger = (t, p) => as('authenticated', STRANGER, t, p);
 const one = async p => (await p)[0];
-const buyer = { name: 'Test Buyer', phone: '01000000000', email: 'buyer@test.local', city: 'Cairo', address: '1 Test Street, Apt 2' };
+const buyer = { name: 'Test Buyer', phone: '01000000000', email: 'buyer@test.local', city: 'القاهرة', area_name: 'Nasr City', address: '1 Test Street, Apt 2' };
 const order = payload => one(anon('select place_order($1::jsonb) r', [JSON.stringify({ ...buyer, ...payload })])).then(x => x.r);
 
 before(async () => {
@@ -856,5 +856,48 @@ test('staff logins: orders, products and contacts, but no sales figures or setti
     "select admin_set_ship_areas('[]'::jsonb)", 'select admin_sync_status()']) {
     await assert.rejects(staff(q), /Only the store owner/, q);
   }
+  await db.query('delete from admins where user_id = $1', [STAFF]);
+});
+
+test('J&T: governorate prices, pickup details and shipments', async () => {
+  const STAFF = '66666666-6666-6666-6666-666666666666';
+  await db.query("insert into admins (user_id, role) values ($1, 'staff')", [STAFF]);
+  const staff = (t, p) => as('authenticated', STAFF, t, p);
+  const items = [{ id: (await one(anon('select id from products where stock > 5 and price < 300 order by id limit 1'))).id, qty: 1 }];
+
+  // Governorates: public to read, priced by the owner only.
+  assert.equal((await anon('select name from ship_govs')).length, 27);
+  await assert.rejects(anon("update ship_govs set price = 1"));
+  await assert.rejects(staff(`select admin_set_gov_prices('[{"name":"الجيزة","price":"80"}]'::jsonb)`), /Only the store owner/);
+  await admin(`select admin_set_gov_prices('[{"name":"الجيزة","price":"80"},{"name":"القاهرة","price":""}]'::jsonb)`);
+  assert.equal((await order({ items, city: 'الجيزة' })).shipping, 80, 'the governorate price');
+  assert.equal((await order({ items })).shipping, 60, 'no price: the standard fee');
+  assert.equal((await one(anon('select preview_discount($1, $2::jsonb, null, $3) r', ['NOPE', JSON.stringify(items), 'الجيزة']))).r.error, 'This code isn’t valid');
+  await assert.rejects(order({ items, city: 'Giza' }), e => JSON.parse(e.detail).city === 'Please choose your governorate');
+  await assert.rejects(order({ items, area_name: '' }), e => JSON.parse(e.detail).area_name === 'Please enter your city or area');
+  const o = await order({ items, area_name: 'Maadi' });
+  assert.equal(o.area, 'Maadi');
+  await admin(`select admin_set_gov_prices('[{"name":"الجيزة","price":""}]'::jsonb)`);
+
+  // Pickup details: dashboard logins read them, only the owner sets them, and they are checked.
+  const sender = { name: 'Alola', phone: '01000000000', prov: 'القاهرة', city: 'مدينة نصر', area: 'الحي السابع', street: '1 Test St' };
+  await assert.rejects(anon('select admin_ship_settings()'));
+  await assert.rejects(staff('select admin_set_ship_settings($1::jsonb)', [JSON.stringify({ sender, weight: '0.5' })]), /Only the store owner/);
+  await assert.rejects(admin('select admin_set_ship_settings($1::jsonb)', [JSON.stringify({ sender: { ...sender, prov: 'Cairo' }, weight: '0.5' })]), /governorate/);
+  await assert.rejects(admin('select admin_set_ship_settings($1::jsonb)', [JSON.stringify({ sender, weight: '40' })]), /weight/);
+  await admin('select admin_set_ship_settings($1::jsonb)', [JSON.stringify({ sender, weight: '0.75' })]);
+  const st = (await one(staff('select admin_ship_settings() r'))).r;
+  assert.equal(st.sender.city, 'مدينة نصر');
+  assert.equal(Number(st.weight), 0.75);
+
+  // Shipments: any dashboard login records one; the order becomes shipped, and goes back to confirmed if cancelled at J&T.
+  const id = Number(o.number.slice(4)) - 10000;
+  await assert.rejects(anon("select admin_record_shipment($1, 'R', 'B', 'S')", [id]));
+  let r = (await one(staff("select admin_record_shipment($1, 'ALO-1', 'UEG1', '20,J01') r", [id]))).r;
+  assert.deepEqual([r.status, r.ship_carrier, r.ship_bill], ['shipped', 'jt', 'UEG1']);
+  r = (await one(staff('select admin_clear_shipment($1) r', [id]))).r;
+  assert.deepEqual([r.status, r.ship_bill, r.ship_ref], ['confirmed', null, 'ALO-1']);
+  await admin("select admin_set_order_status($1, 'cancelled')", [id]);
+  await assert.rejects(staff("select admin_record_shipment($1, 'R', 'B', 'S')", [id]), /cancelled/);
   await db.query('delete from admins where user_id = $1', [STAFF]);
 });

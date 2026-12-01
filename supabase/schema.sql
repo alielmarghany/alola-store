@@ -57,6 +57,11 @@ create table orders (
   area text not null default '',
   offer_discount integer not null default 0 check (offer_discount >= 0),
   offers jsonb not null default '[]', -- the automatic offers applied: [{id, title, title_ar, discount, gift}]
+  ship_carrier text,           -- 'jt' once sent to J&T
+  ship_ref text,               -- the order reference J&T knows it by
+  ship_bill text,              -- J&T tracking number
+  ship_sorting text,
+  ship_sent_at timestamptz,
   created_at timestamptz not null default now(),
   -- "Revenue per day" follows Cairo days, wherever the database runs.
   local_day date generated always as ((created_at at time zone 'Africa/Cairo')::date) stored
@@ -120,6 +125,7 @@ create table customer_profiles (
   city text not null default '' check (char_length(city) <= 60),
   address text not null default '' check (char_length(address) <= 300),
   area_id integer,
+  area_name text not null default '' check (char_length(area_name) <= 60),
   updated_at timestamptz not null default now()
 );
 
@@ -184,6 +190,31 @@ create table ship_areas (
   price integer check (price is null or price >= 0),
   updated_at timestamptz not null default now()
 );
+
+-- Governorates, spelled the way J&T expects (Arabic). price: delivery for that governorate,
+-- empty = the store's standard fee.
+create table ship_govs (
+  name text primary key,
+  name_en text not null,
+  price integer check (price is null or price >= 0),
+  sort integer not null default 0
+);
+insert into ship_govs (name, name_en, sort) values
+  ('القاهرة', 'Cairo', 1), ('الجيزة', 'Giza', 2), ('الإسكندرية', 'Alexandria', 3), ('القليوبية', 'Qalyubia', 4),
+  ('الشرقية', 'Sharqia', 5), ('الدقهلية', 'Dakahlia', 6), ('الغربية', 'Gharbia', 7), ('المنوفية', 'Monufia', 8),
+  ('البحيرة', 'Beheira', 9), ('كفر الشيخ', 'Kafr El Sheikh', 10), ('دمياط', 'Damietta', 11), ('بورسعيد', 'Port Said', 12),
+  ('الإسماعيلية', 'Ismailia', 13), ('السويس', 'Suez', 14), ('الفيوم', 'Faiyum', 15), ('بني سويف', 'Beni Suef', 16),
+  ('المنيا', 'Minya', 17), ('أسيوط', 'Asyut', 18), ('سوهاج', 'Sohag', 19), ('قنا', 'Qena', 20),
+  ('الأقصر', 'Luxor', 21), ('أسوان', 'Aswan', 22), ('البحر الأحمر', 'Red Sea', 23), ('الوادي الجديد', 'New Valley', 24),
+  ('مطروح', 'Matrouh', 25), ('شمال سيناء', 'North Sinai', 26), ('جنوب سيناء', 'South Sinai', 27);
+
+-- The store's pickup details for J&T: one row, readable by dashboard logins only.
+create table ship_settings (
+  id boolean primary key default true check (id),
+  sender jsonb not null default '{}', -- {name, phone, prov, city, area, street}
+  weight numeric(5,2) not null default 0.5 check (weight between 0.01 and 30) -- parcel weight in kg
+);
+insert into ship_settings default values;
 
 -- Each brand's logo, shown in the home page's brands section. Brands without one show their name.
 create table brand_logos (
@@ -416,10 +447,13 @@ create function cart_offers(p_items jsonb) returns jsonb language sql stable sec
   select compute_offers(case when jsonb_typeof(p_items) = 'array' and jsonb_array_length(p_items) <= 50 then p_items else '[]'::jsonb end)
 $$;
 
--- Delivery for an order: free over the store's limit, otherwise PostEx's price for the area.
-create function shipping_for(p_subtotal integer, p_area integer) returns integer language sql stable set search_path = public as $$
+-- Delivery for an order: free over the store's limit, otherwise the area's price,
+-- then the governorate's price, then the standard fee.
+create function shipping_for(p_subtotal integer, p_area integer, p_gov text default null) returns integer language sql stable set search_path = public as $$
   select case when p_subtotal >= s.free_shipping_over then 0
-    else coalesce((select a.price from ship_areas a where a.id = p_area), s.shipping_fee) end
+    else coalesce((select a.price from ship_areas a where a.id = p_area),
+      (select g.price from ship_govs g where g.name = coalesce((select a.gov_name from ship_areas a where a.id = p_area), p_gov)),
+      s.shipping_fee) end
   from store_settings s
 $$;
 
@@ -431,6 +465,7 @@ declare
   v_city text := left(btrim(coalesce(payload->>'city', '')), 60);
   v_address text := left(btrim(coalesce(payload->>'address', '')), 300);
   v_notes text := left(btrim(coalesce(payload->>'notes', '')), 500);
+  v_area_name text := left(btrim(coalesce(payload->>'area_name', '')), 60);
   v_fields jsonb := '{}';
   v_ip text;
   v_item jsonb;
@@ -468,11 +503,15 @@ begin
   if char_length(v_name) < 2 then v_fields := v_fields || '{"name":"Please enter your full name"}'; end if;
   if v_phone !~ '^\+?[0-9][0-9 ()-]{6,18}$' then v_fields := v_fields || '{"phone":"Please enter a valid phone number"}'; end if;
   if v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then v_fields := v_fields || '{"email":"Please enter a valid email"}'; end if;
-  -- Once PostEx areas are loaded, the area is required and sets the governorate.
   if exists (select 1 from ship_areas) then
+    -- With an area list loaded, the area is required and sets the governorate.
     if v_area_id ~ '^[0-9]{1,9}$' then select * into v_area from ship_areas where id = v_area_id::int; end if;
     if v_area.id is null then v_fields := v_fields || '{"area":"Please choose your area"}';
     else v_city := v_area.gov_name; end if;
+  else
+    -- Otherwise one of the governorates, plus the city or area typed in, which J&T needs.
+    if not exists (select 1 from ship_govs where name = v_city) then v_city := ''; end if;
+    if char_length(v_area_name) < 2 then v_fields := v_fields || '{"area_name":"Please enter your city or area"}'; end if;
   end if;
   if char_length(v_city) < 2 then v_fields := v_fields || '{"city":"Please choose your governorate"}'; end if;
   if char_length(v_address) < 5 then v_fields := v_fields || '{"address":"Please enter your full address"}'; end if;
@@ -513,7 +552,7 @@ begin
     if found then v_gifts := v_gifts || v_gift; end if;
   end loop;
 
-  v_shipping := shipping_for(v_subtotal - v_offer_disc, v_area.id);
+  v_shipping := shipping_for(v_subtotal - v_offer_disc, v_area.id, v_city);
 
   -- The code is checked here, with the row locked, so its limit can't be passed by two orders at once.
   if v_code <> '' then
@@ -525,13 +564,14 @@ begin
     update discount_codes set uses = uses + 1 where code = v_code;
   end if;
   v_total := v_subtotal - v_offer_disc - v_discount + v_shipping;
+  v_area_name := coalesce(v_area.name, v_area_name);
 
   insert into customers (name, email, phone, city, address) values (v_name, v_email, v_phone, v_city, v_address)
   on conflict (email) do update set name = excluded.name, phone = excluded.phone, city = excluded.city, address = excluded.address
   returning id into v_customer;
 
   insert into orders (customer_id, customer_name, email, phone, city, address, notes, subtotal, shipping, total, user_id, discount, discount_code, area_id, area, offer_discount, offers)
-  values (v_customer, v_name, v_email, v_phone, v_city, v_address, v_notes, v_subtotal, v_shipping, v_total, v_user, v_discount, nullif(v_code, ''), v_area.id, coalesce(v_area.name, ''), v_offer_disc, v_offer->'offers')
+  values (v_customer, v_name, v_email, v_phone, v_city, v_address, v_notes, v_subtotal, v_shipping, v_total, v_user, v_discount, nullif(v_code, ''), v_area.id, v_area_name, v_offer_disc, v_offer->'offers')
   returning id into v_order;
 
   insert into order_items (order_id, product_id, name, brand, price, qty)
@@ -545,17 +585,17 @@ begin
     v_name || ' · ' || v_count || case when v_count = 1 then ' item' else ' items' end || ' · ' || to_char(v_total, 'FM999,999,990') || ' EGP', v_order);
 
   if v_user is not null and payload->>'save' = 'true' then
-    insert into customer_profiles (user_id, name, phone, city, address, area_id) values (v_user, v_name, v_phone, v_city, v_address, v_area.id)
-    on conflict (user_id) do update set name = excluded.name, phone = excluded.phone, city = excluded.city, address = excluded.address, area_id = excluded.area_id, updated_at = now();
+    insert into customer_profiles (user_id, name, phone, city, address, area_id, area_name) values (v_user, v_name, v_phone, v_city, v_address, v_area.id, v_area_name)
+    on conflict (user_id) do update set name = excluded.name, phone = excluded.phone, city = excluded.city, address = excluded.address, area_id = excluded.area_id, area_name = excluded.area_name, updated_at = now();
   end if;
 
   return jsonb_build_object('number', order_number(v_order), 'total', v_total, 'subtotal', v_subtotal, 'shipping', v_shipping, 'discount', v_discount, 'discount_code', nullif(v_code, ''),
     'offer_discount', v_offer_disc, 'offers', v_offer->'offers', 'gifts', v_gifts,
-    'name', v_name, 'city', v_city, 'area', coalesce(v_area.name, ''), 'items', v_lines);
+    'name', v_name, 'city', v_city, 'area', v_area_name, 'items', v_lines);
 end $$;
 
 -- Lets checkout show the discount before the order is placed. place_order checks it again.
-create function preview_discount(p_code text, p_items jsonb, p_area integer default null) returns jsonb language plpgsql security definer set search_path = public as $$
+create function preview_discount(p_code text, p_items jsonb, p_area integer default null, p_gov text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_ip text := md5('code:' || coalesce(split_part(nullif(current_setting('request.headers', true), '')::json->>'x-forwarded-for', ',', 1), 'unknown'));
@@ -572,7 +612,7 @@ begin
   end if;
   insert into order_attempts (ip_hash) values (v_ip);
 
-  if jsonb_typeof(p_items) <> 'array' or exists (select 1 from jsonb_array_elements(p_items) i
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 50 or exists (select 1 from jsonb_array_elements(p_items) i
       where coalesce(i->>'id', '') !~ '^[0-9]{1,15}$' or coalesce(i->>'qty', '') !~ '^[0-9]{1,2}$') then
     return jsonb_build_object('error', 'Invalid item in cart');
   end if;
@@ -581,7 +621,7 @@ begin
   v_offer := compute_offers(p_items);
   v_net := v_subtotal - (v_offer->>'discount')::int;
   if not (v_offer->>'codes_allowed')::boolean then return jsonb_build_object('error', 'Discount codes can’t be used with the offer in your cart'); end if;
-  v_shipping := shipping_for(v_net, p_area);
+  v_shipping := shipping_for(v_net, p_area, p_gov);
   v_applied := apply_discount(v_code, v_net, v_shipping, false);
   if v_applied ? 'error' then return v_applied; end if;
   return v_applied || jsonb_build_object('subtotal', v_subtotal, 'offer_discount', (v_offer->>'discount')::int,
@@ -1383,6 +1423,65 @@ begin
     'governorates', (select count(distinct gov_id) from ship_areas));
 end $$;
 
+-- Delivery price per governorate. p: [{name, price}], price empty = the standard fee.
+create function admin_set_gov_prices(p jsonb) returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform require_owner();
+  if jsonb_typeof(p) <> 'array' then raise exception 'No prices received'; end if;
+  update ship_govs g set price = case when x->>'price' ~ '^[0-9]{1,6}$' then (x->>'price')::int end
+  from jsonb_array_elements(p) x where g.name = x->>'name';
+end $$;
+
+-- The pickup details J&T collects from. Any dashboard login can read them (to send shipments); only the owner changes them.
+create function admin_ship_settings() returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  perform require_admin();
+  return (select jsonb_build_object('sender', sender, 'weight', weight) from ship_settings);
+end $$;
+create function admin_set_ship_settings(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  s jsonb := p->'sender';
+  k text;
+  v_sender jsonb := '{}';
+begin
+  perform require_owner();
+  if jsonb_typeof(s) <> 'object' then raise exception 'Pickup details are missing'; end if;
+  foreach k in array array['name','phone','prov','city','area','street'] loop
+    v_sender := v_sender || jsonb_build_object(k, left(btrim(coalesce(s->>k, '')), case when k = 'street' then 200 else 50 end));
+  end loop;
+  if char_length(v_sender->>'name') < 2 then raise exception 'Enter the sender name'; end if;
+  if (v_sender->>'phone') !~ '^\+?[0-9][0-9 ()-]{6,18}$' then raise exception 'Enter a valid pickup phone number'; end if;
+  if not exists (select 1 from ship_govs where name = v_sender->>'prov') then raise exception 'Choose the pickup governorate'; end if;
+  if char_length(v_sender->>'city') < 2 or char_length(v_sender->>'area') < 2 then raise exception 'Enter the pickup city and area'; end if;
+  if char_length(v_sender->>'street') < 3 then raise exception 'Enter the pickup street address'; end if;
+  if coalesce(p->>'weight', '') !~ '^[0-9]{1,2}(\.[0-9]{1,2})?$' or (p->>'weight')::numeric not between 0.01 and 30 then
+    raise exception 'Parcel weight must be between 0.01 and 30 kg';
+  end if;
+  update ship_settings set sender = v_sender, weight = (p->>'weight')::numeric where id;
+  return admin_ship_settings();
+end $$;
+
+-- Records the J&T shipment the `jt` function just created, and marks the order shipped.
+create function admin_record_shipment(p_id bigint, p_ref text, p_bill text, p_sorting text) returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform require_admin();
+  update orders set ship_carrier = 'jt', ship_ref = left(p_ref, 50), ship_bill = left(p_bill, 50), ship_sorting = left(coalesce(p_sorting, ''), 50), ship_sent_at = now(),
+    status = case when status in ('pending', 'confirmed') then 'shipped' else status end
+  where id = p_id and status <> 'cancelled';
+  if not found then raise exception 'Order not found or cancelled'; end if;
+  return admin_get_order(p_id);
+end $$;
+-- After the shipment is cancelled at J&T: forget it and put a shipped order back to confirmed.
+create function admin_clear_shipment(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform require_admin();
+  update orders set ship_carrier = null, ship_bill = null, ship_sorting = null, ship_sent_at = null,
+    status = case when status = 'shipped' then 'confirmed' else status end
+  where id = p_id;
+  if not found then raise exception 'Order not found'; end if;
+  return admin_get_order(p_id);
+end $$;
+
 -- ---------------------------------------------------------------- access rules
 alter table products enable row level security;
 alter table customers enable row level security;
@@ -1399,6 +1498,8 @@ alter table theme_schedule enable row level security;
 alter table brand_logos enable row level security;
 alter table events enable row level security;
 alter table ship_areas enable row level security;
+alter table ship_govs enable row level security;
+alter table ship_settings enable row level security; -- no policies: functions only
 alter table stock_sync enable row level security; -- no policies: functions only
 alter table offers enable row level security;
 alter table popups enable row level security; -- no policies: written by track(), read by admin_marketing()
@@ -1428,13 +1529,14 @@ create policy "Live offers are public" on offers for select to anon, authenticat
   using (is_admin() or (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())));
 create policy "Admins delete offers" on offers for delete to authenticated using (is_admin());
 create policy "Delivery areas are public" on ship_areas for select to anon, authenticated using (true);
+create policy "Governorates are public" on ship_govs for select to anon, authenticated using (true);
 create policy "Customers add their own details" on customer_profiles for insert to authenticated with check (user_id = auth.uid());
 create policy "Customers edit their own details" on customer_profiles for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 -- customers, orders, order_items, subscribers, order_attempts and admins have no policies: functions only.
 
 revoke all on all tables in schema public from anon, authenticated;
 revoke all on all functions in schema public from public, anon, authenticated;
-grant select on products, store_settings, brand_logos, ship_areas, offers to anon, authenticated;
+grant select on products, store_settings, brand_logos, ship_areas, ship_govs, offers to anon, authenticated;
 grant delete on offers to authenticated;
 grant insert, update, delete on brand_logos to authenticated;
 grant select on popups to anon, authenticated;
@@ -1449,7 +1551,7 @@ grant execute on function is_admin(), is_owner() to anon, authenticated;
 grant execute on function admin_role() to authenticated;
 grant execute on function place_order(jsonb), subscribe(text, bigint) to anon, authenticated;
 grant execute on function my_orders() to authenticated;
-grant execute on function preview_discount(text, jsonb, integer) to anon, authenticated;
+grant execute on function preview_discount(text, jsonb, integer, text) to anon, authenticated;
 grant execute on function current_theme() to anon, authenticated;
 grant execute on function cart_offers(jsonb) to anon, authenticated;
 grant execute on function track(jsonb) to anon, authenticated;
@@ -1458,7 +1560,8 @@ grant execute on function admin_analytics(), admin_list_products(), admin_list_o
   admin_set_order_status(bigint, text), admin_set_theme(text), admin_list_customers(text, text, integer), admin_get_customer(bigint), admin_import_sheet(jsonb), admin_set_hero(jsonb),
   admin_marketing(integer), admin_customers_export(), admin_save_popup(jsonb), admin_set_popup_active(bigint, boolean), admin_list_popups(), admin_subscribers_export(), admin_set_ship_areas(jsonb),
   admin_new_sync_key(), admin_stop_sync(), admin_sync_status(),
-  admin_list_offers(), admin_save_offer(jsonb), admin_set_offer_active(bigint, boolean) to authenticated;
+  admin_list_offers(), admin_save_offer(jsonb), admin_set_offer_active(bigint, boolean),
+  admin_set_gov_prices(jsonb), admin_ship_settings(), admin_set_ship_settings(jsonb), admin_record_shipment(bigint, text, text, text), admin_clear_shipment(bigint) to authenticated;
 grant execute on function sync_stock(text, jsonb) to anon, authenticated;
 
 -- ---------------------------------------------------------------- live notifications

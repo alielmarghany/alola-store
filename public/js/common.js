@@ -76,6 +76,23 @@ window.A = (function () {
       if (page.length < 1000) return all;
     }
   })().catch(() => []));
+  // Governorates as J&T spells them, each with its delivery price (empty = the store's standard fee).
+  let govsP;
+  const govs = () => (govsP ||= rest('ship_govs?select=name,name_en,price&order=sort').catch(() => []));
+  const govLabel = g => (window.T?.ar ? g.name : `${g.name_en} · ${g.name}`);
+  /** Governorate and city/area fields, used while no area list is loaded. saved: { city, area_name }. */
+  function govFields(list, saved = {}) {
+    const fld = (id, label, inner) => `<div class="fld" id="f-${id}"><label for="${id}">${label}</label>${inner}<div class="err" id="e-${id}"></div></div>`;
+    return `${fld('city', 'Governorate', `<select class="in" id="city" name="city" required autocomplete="address-level1"><option value="">Choose…</option>${list.map(g => `<option value="${esc(g.name)}" ${g.name === saved.city ? 'selected' : ''}>${esc(govLabel(g))}</option>`).join('')}</select>`)}
+      ${fld('area_name', 'City / area', `<input class="in" id="area_name" name="area_name" type="text" required maxlength="60" autocomplete="address-level2" placeholder="e.g. Nasr City" value="${esc(saved.area_name || '')}">`)}`;
+  }
+  /** The chosen governorate, or null. onChange gets it whenever it changes. */
+  function wireGovs(list, onChange = () => {}) {
+    const city = $('#city');
+    const chosen = () => list.find(g => g.name === city.value) || null;
+    city.addEventListener('change', () => onChange(chosen()));
+    return chosen;
+  }
   // The biggest governorates first, then the rest in alphabetical order.
   const TOP_GOVS = ['القاهرة', 'الجيزة', 'الإسكندرية', 'الاسكندرية'];
   function govsOf(list) {
@@ -187,10 +204,11 @@ window.A = (function () {
   async function renderCart() {
     const box = $('#cartItems'); if (!box) return;
     const run = ++cartRun;
-    const [lines, cfg, list] = await Promise.all([cartLines(), config(), areas()]);
+    const [lines, cfg, list, gl] = await Promise.all([cartLines(), config(), areas(), govs()]);
     const q = await cartOffers(lines);
     if (run !== cartRun) return; // a newer update has taken over
-    const t = totals(lines, cfg, list.length ? null : undefined, q.discount); // with PostEx areas, delivery depends on the area chosen at checkout
+    // With an area list or governorate prices, delivery depends on where it goes, chosen at checkout.
+    const t = totals(lines, cfg, list.length || gl.some(g => g.price !== null) ? null : undefined, q.discount);
     box.innerHTML = lines.length ? lines.map(({ p, qty }) => `<div class="ci"><a class="thumb ph-${esc(p.category)}" href="${url(p)}" aria-label="${esc(pname(p))}">${media(p)}</a>
       <div class="ci-m"><b>${esc(pname(p))}</b><small>${esc(p.brand)} · ${fmt(p.price)}</small></div>
       <div class="qt"><button data-cq="${p.id}" data-d="-1" aria-label="Remove one ${esc(pname(p))}">−</button><span>${qty}</span><button data-cq="${p.id}" data-d="1" aria-label="Add one ${esc(pname(p))}">+</button></div></div>`).join('')
@@ -363,5 +381,5 @@ window.A = (function () {
     requestAnimationFrame(f);
   }
 
-  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
+  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
 })();

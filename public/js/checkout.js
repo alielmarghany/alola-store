@@ -3,10 +3,9 @@
   const { $, esc, fmt, media } = A;
   A.mountChrome('checkout');
   const root = $('#co');
-  const GOVS = A.GOVERNORATES;
-  let cfg, user = null, saved = null, areaList = [];
+  let cfg, user = null, saved = null, areaList = [], govList = [];
   try {
-    [cfg, , areaList] = await Promise.all([A.config(), A.products(), A.areas()]);
+    [cfg, , areaList, govList] = await Promise.all([A.config(), A.products(), A.areas(), A.govs()]);
     // Accounts are optional: if they can't load, guest checkout still works.
     try { user = await Acc.user(); if (user) saved = await Acc.profile(); } catch { user = null; saved = null; }
   }
@@ -19,9 +18,12 @@
   let appliedCode = null;
   const cartItems = lines => lines.map(l => ({ id: l.p.id, qty: l.qty }));
   let summaryRun = 0;
-  // With PostEx areas loaded, delivery is PostEx's price for the chosen area (null until one is chosen).
+  // With an area list, delivery is the chosen area's price; otherwise the chosen governorate's.
+  // null until one is chosen, when prices differ by place; undefined means the standard fee everywhere.
   const useAreas = areaList.length > 0;
-  let area = useAreas ? null : undefined;
+  const govPriced = govList.some(g => g.price !== null);
+  let area = useAreas || govPriced ? null : undefined;
+  let gov = null;
 
   async function renderSummary() {
     const box = $('#summary'); if (!box) return;
@@ -34,7 +36,7 @@
     let discount = 0;
     if (appliedCode) {
       let d;
-      try { d = await Acc.previewDiscount(appliedCode, cartItems(lines), area?.id); }
+      try { d = await Acc.previewDiscount(appliedCode, cartItems(lines), area?.id, gov?.name); }
       catch (err) { d = { error: err.message }; }
       if (run !== summaryRun) return; // a newer update has taken over
       if (d.error) { appliedCode = null; renderCode(d.error); }
@@ -45,7 +47,7 @@
       <div style="height:12px"></div><div class="tot"><span>Subtotal</span><span>${fmt(t.subtotal)}</span></div>
       ${A.offerLines(q)}
       ${discount ? `<div class="tot disc"><span>Discount (${esc(appliedCode)})</span><span>−${fmt(discount)}</span></div>` : ''}
-      <div class="tot"><span>Delivery</span><span>${t.shipping === null ? 'Choose your area' : t.shipping ? fmt(t.shipping) : 'Free'}</span></div>
+      <div class="tot"><span>Delivery</span><span>${t.shipping === null ? (useAreas ? 'Choose your area' : 'Choose your governorate') : t.shipping ? fmt(t.shipping) : 'Free'}</span></div>
       <div class="tot g"><span>Total</span><span>${fmt(t.total)}</span></div>`;
     $('#placeBtn').textContent = `Place order · ${fmt(t.total)}`;
   }
@@ -67,7 +69,7 @@
         </div>
         <div class="panel"><h2>Delivery</h2>
           ${useAreas ? `<div class="f2">${A.areaFields(areaList, saved || {})}</div>`
-            : field('city', 'Governorate', `<select class="in" id="city" name="city" required autocomplete="address-level1"><option value="">Choose…</option>${GOVS.map(g => `<option value="${g}" ${g === saved?.city ? 'selected' : ''}>${g}</option>`).join('')}</select>`)}
+            : `<div class="f2">${A.govFields(govList, saved || {})}</div>`}
           ${field('address', 'Address', `<textarea class="in" id="address" name="address" required autocomplete="street-address" placeholder="Street, building, floor, apartment">${esc(saved?.address)}</textarea>`)}
           ${field('notes', 'Notes (optional)', `<textarea class="in" id="notes" name="notes" style="min-height:60px" placeholder="Anything the courier should know"></textarea>`)}
           ${user ? `<label class="chk"><input type="checkbox" name="save" checked> Save these details for next time</label>` : ''}
@@ -90,7 +92,7 @@
       if (!code) return input.focus();
       btn.disabled = true;
       try {
-        const d = await Acc.previewDiscount(code, cartItems(await A.cartLines()));
+        const d = await Acc.previewDiscount(code, cartItems(await A.cartLines()), area?.id, gov?.name);
         if (d.error) { renderCode(d.error); $('#codeInput').value = code; return; }
         appliedCode = d.code;
         renderCode();
@@ -101,6 +103,10 @@
   if (useAreas) {
     const chosen = A.wireAreas(areaList, a => { area = a; renderSummary(); });
     area = chosen();
+  } else {
+    const pickGov = g => { gov = g; if (govPriced) area = g ? { price: g.price } : null; };
+    const chosenGov = A.wireGovs(govList, g => { pickGov(g); renderSummary(); });
+    pickGov(chosenGov());
   }
   renderCode();
   await renderSummary();
@@ -108,7 +114,7 @@
 
   const form = $('#form');
   function showErrors(fields = {}) {
-    for (const id of ['name', 'phone', 'email', 'city', ...(useAreas ? ['area'] : []), 'address']) {
+    for (const id of ['name', 'phone', 'email', 'city', ...(useAreas ? ['area'] : ['area_name']), 'address']) {
       $(`#f-${id}`).classList.toggle('bad', !!fields[id]);
       $(`#e-${id}`).textContent = fields[id] || '';
       $(`#${id}`).setAttribute('aria-invalid', !!fields[id]);
