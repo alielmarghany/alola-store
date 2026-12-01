@@ -913,8 +913,9 @@
           : '<p class="note">No tracking updates yet. J&amp;T adds them once the parcel is picked up.</p>';
       };
       $('#jtCancel', card).onclick = async e => {
+        const btn = e.currentTarget; // currentTarget is gone once the dialog has been awaited
         if (!(await confirmDialog(`Cancel the J&T shipment for ${o.number}?`, 'J&T won’t collect this parcel. The order goes back to confirmed, and you can send it again later.', 'Cancel shipment'))) return;
-        const r = await jtCall(e.currentTarget, 'cancel'); if (!r) return;
+        const r = await jtCall(btn, 'cancel'); if (!r) return;
         Object.assign(o, r.order); showStatus(); drawShip(); afterChange();
         toast(`J&T shipment for ${o.number} cancelled`);
       };
