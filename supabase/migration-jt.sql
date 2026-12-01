@@ -100,8 +100,9 @@ begin
     else v_city := v_area.gov_name; end if;
   else
     -- Otherwise one of the governorates, plus the city or area typed in, which J&T needs.
-    if not exists (select 1 from ship_govs where name = v_city) then v_city := ''; end if;
-    if char_length(v_area_name) < 2 then v_fields := v_fields || '{"area_name":"Please enter your city or area"}'; end if;
+    -- The older checkout sent the English name and no city or area: accept it.
+    if not exists (select 1 from ship_govs where name = v_city) then v_city := coalesce((select name from ship_govs where lower(name_en) = lower(v_city)), ''); end if;
+    if payload ? 'area_name' and char_length(v_area_name) < 2 then v_fields := v_fields || '{"area_name":"Please enter your city or area"}'; end if;
   end if;
   if char_length(v_city) < 2 then v_fields := v_fields || '{"city":"Please choose your governorate"}'; end if;
   if char_length(v_address) < 5 then v_fields := v_fields || '{"address":"Please enter your full address"}'; end if;

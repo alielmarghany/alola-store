@@ -873,8 +873,10 @@ test('J&T: governorate prices, pickup details and shipments', async () => {
   assert.equal((await order({ items, city: 'الجيزة' })).shipping, 80, 'the governorate price');
   assert.equal((await order({ items })).shipping, 60, 'no price: the standard fee');
   assert.equal((await one(anon('select preview_discount($1, $2::jsonb, null, $3) r', ['NOPE', JSON.stringify(items), 'الجيزة']))).r.error, 'This code isn’t valid');
-  await assert.rejects(order({ items, city: 'Giza' }), e => JSON.parse(e.detail).city === 'Please choose your governorate');
+  await assert.rejects(order({ items, city: 'Nowhere' }), e => JSON.parse(e.detail).city === 'Please choose your governorate');
   await assert.rejects(order({ items, area_name: '' }), e => JSON.parse(e.detail).area_name === 'Please enter your city or area');
+  const old = await one(anon('select place_order($1::jsonb) r', [JSON.stringify({ ...buyer, area_name: undefined, city: 'Giza', items })])).then(x => x.r);
+  assert.equal(old.city, 'الجيزة', 'the older checkout (English name, no area) still works');
   const o = await order({ items, area_name: 'Maadi' });
   assert.equal(o.area, 'Maadi');
   await admin(`select admin_set_gov_prices('[{"name":"الجيزة","price":""}]'::jsonb)`);
