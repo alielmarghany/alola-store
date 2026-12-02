@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write # to publish the download link
 
+# One build at a time, newest wins: two at once would delete each other's download.
+concurrency:
+  group: stock-sync-release
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
