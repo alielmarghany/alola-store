@@ -33,6 +33,18 @@ jobs:
           & .\AlolaSync\AlolaStockSync-cli.exe help
           if ($LASTEXITCODE -ne 2) { throw "The program didn't start" }
           exit 0
+      - name: Check start-with-windows.bat sets up the logon task (run as administrator)
+        shell: cmd
+        run: |
+          cd AlolaSync
+          call start-with-windows.bat < nul
+          schtasks /query /tn "Alola Stock Sync" /v /fo list | findstr /i "Task To Run: Run As User: Logon Mode:" || exit /b 1
+          powershell -NoProfile -Command "$t = Get-ScheduledTask -TaskName 'Alola Stock Sync'; if ($t.Principal.RunLevel -ne 'Highest') { exit 1 }; if ($t.Settings.ExecutionTimeLimit -ne 'PT0S') { exit 1 }; 'run level ' + $t.Principal.RunLevel + ', time limit ' + $t.Settings.ExecutionTimeLimit" || exit /b 1
+          call stop-starting-with-windows.bat < nul
+          taskkill /im AlolaStockSync.exe /f >nul 2>&1
+          rmdir /s /q logs 2>nul
+          del /q state.json sync.lock 2>nul
+          exit /b 0
       - uses: actions/upload-artifact@v4
         with:
           name: AlolaSync

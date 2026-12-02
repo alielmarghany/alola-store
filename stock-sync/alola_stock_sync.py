@@ -44,6 +44,11 @@ DEFAULTS = {
     'anon_key': '',
     'sync_key': '',
     'interval_minutes': 30,
+    # Waits until nobody has used the mouse or keyboard for this long, so it never clicks while
+    # the shop is using E-Stock. Then it tries again every few minutes.
+    'idle_minutes': 2,
+    'busy_retry_minutes': 5,
+    'max_sync_minutes': 10,
     'estock': {
         'exe': r'C:\E-Stock\EStock.exe',
         'window_title': '.*(E-?Stock|إي ستوك).*',
@@ -110,7 +115,7 @@ class Lock:
 
     def __enter__(self):
         try:
-            if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) > 20 * 60:
+            if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) > 12 * 60:
                 os.remove(LOCK)  # left behind by a crash
             self.fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
@@ -128,6 +133,61 @@ class Lock:
 
 class SyncError(Exception):
     pass
+
+
+class Busy(SyncError):
+    """Not now: someone is using the PC. Tried again in a few minutes."""
+
+
+def idle_seconds():
+    """Seconds since anyone last touched the mouse or keyboard on this PC."""
+    if os.name != 'nt':
+        return 1e9
+    import ctypes
+
+    class LII(ctypes.Structure):
+        _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
+    info = LII()
+    info.cbSize = ctypes.sizeof(info)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return 1e9
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
+def is_admin():
+    if os.name != 'nt':
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def runs_as_admin(pid):
+    """True when another program (E-Stock) runs as administrator. Windows then stops ordinary
+    programs from reading or clicking its windows."""
+    if os.name != 'nt':
+        return False
+    import ctypes
+    from ctypes import wintypes
+    k32, adv = ctypes.windll.kernel32, ctypes.windll.advapi32
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return True
+    try:
+        tok = wintypes.HANDLE()
+        if not adv.OpenProcessToken(h, 0x0008, ctypes.byref(tok)):  # TOKEN_QUERY
+            return True  # refused: it is more privileged than this program
+        try:
+            elev, size = wintypes.DWORD(), wintypes.DWORD()
+            if adv.GetTokenInformation(tok, 20, ctypes.byref(elev), 4, ctypes.byref(size)):  # TokenElevation
+                return bool(elev.value)
+            return False
+        finally:
+            k32.CloseHandle(tok)
+    finally:
+        k32.CloseHandle(h)
 
 
 # ------------------------------------------------------------------ driving E-Stock
@@ -167,6 +227,15 @@ class EStock:
             log.info('Opening E-Stock')
             subprocess.Popen([exe], cwd=os.path.dirname(exe))
             self.win = self.find(self.es['window_title'], self.es['start_wait_seconds'])
+        log.info('This program runs as administrator: %s', 'yes' if is_admin() else 'no')
+        try:
+            pid = self.win.process_id()
+        except Exception:
+            pid = None
+        if pid and not is_admin() and runs_as_admin(pid):
+            raise SyncError('E-Stock is running as administrator, so Windows won’t let this program click it. '
+                            'Run start-with-windows.bat as administrator once (right-click it > Run as administrator): '
+                            'it starts Alola Stock Sync as administrator too.')
         self.focus()
 
     def focus(self, win=None):
@@ -613,8 +682,17 @@ def send(cfg, rows):
     raise SyncError(f'Couldn’t reach the store: {err}. Check the internet connection.')
 
 
-def sync_once(cfg, do_export=True, path=None):
-    """One full sync. Returns a short summary, or raises SyncError."""
+def sync_once(cfg, do_export=True, path=None, wait_idle=False):
+    """One full sync. Returns a short summary, or raises SyncError.
+
+    wait_idle: for automatic syncs. Raises Busy if someone used the mouse or keyboard in the last
+    idle_minutes, so it never clicks E-Stock while the shop is working in it.
+    """
+    if wait_idle and do_export and cfg['steps']:
+        idle = idle_seconds()
+        if idle < cfg['idle_minutes'] * 60:
+            raise Busy(f'Someone is using the PC (last used {int(idle)} s ago). '
+                       f'Trying again in {cfg["busy_retry_minutes"]} minutes.')
     with Lock():
         state = load_state()
         path = path or cfg['export_file']
@@ -636,6 +714,12 @@ def sync_once(cfg, do_export=True, path=None):
 
 
 def record_error(e):
+    if isinstance(e, Busy):
+        log.info('Waiting: %s', e)
+        st = load_state()
+        st.update(waiting=str(e), waiting_at=datetime.now().isoformat(timespec='seconds'))
+        save_state(st)
+        return
     st = load_state()
     st.update(last_error=str(e), last_error_at=datetime.now().isoformat(timespec='seconds'))
     save_state(st)
@@ -683,7 +767,16 @@ def list_windows():
 # ------------------------------------------------------------------ the window
 def gui(cfg):
     import tkinter as tk
-    from tkinter import ttk
+    from tkinter import ttk, messagebox
+
+    if os.name == 'nt':  # only one window: two would each try to sync
+        import ctypes
+        gui.mutex = ctypes.windll.kernel32.CreateMutexW(None, False, 'AlolaStockSyncWindow')
+        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showinfo(APP, 'Alola Stock Sync is already open. Look for its window on the taskbar.')
+            return
 
     root = tk.Tk()
     root.title(APP)
@@ -713,24 +806,54 @@ def gui(cfg):
             lines.append('No sync yet.')
         if st.get('last_error') and (st.get('last_error_at') or '') > (st.get('last_ok') or ''):
             lines.append(f'Last try failed ({st["last_error_at"].replace("T", " ")}): {st["last_error"]}')
+        if st.get('waiting') and (st.get('waiting_at') or '') > max(st.get('last_ok') or '', st.get('last_error_at') or ''):
+            lines.append(st['waiting'])
+        if os.name == 'nt' and not is_admin():
+            lines.append('Not running as administrator. If syncs fail, run start-with-windows.bat as administrator.')
         status.set('\n'.join(lines))
 
-    def worker():
+    def run_sync():
+        """One automatic sync. In the built program it runs as a separate process, so a sync that
+        gets stuck (E-Stock not answering, say) is stopped after max_sync_minutes."""
+        c = load_config()
+        cli = os.path.join(HERE, 'AlolaStockSync-cli.exe')
+        if not (getattr(sys, 'frozen', False) and os.path.exists(cli)):
+            try:
+                sync_once(c, wait_idle=True)
+                return 'ok'
+            except Busy as e:
+                record_error(e)
+                return 'busy'
+            except Exception as e:
+                record_error(e)
+                return 'failed'
         try:
-            sync_once(load_config())
-        except Exception as e:
-            record_error(e)
-        finally:
-            busy.clear()
-            root.after(0, show)
+            r = subprocess.run([cli, 'auto'], cwd=HERE, timeout=c['max_sync_minutes'] * 60,
+                               creationflags=0x08000000)  # no black window
+            return {0: 'ok', 3: 'busy'}.get(r.returncode, 'failed')
+        except subprocess.TimeoutExpired:
+            try:
+                os.remove(LOCK)
+            except OSError:
+                pass
+            record_error(SyncError(f'The sync took over {c["max_sync_minutes"]} minutes and was stopped. '
+                                   'E-Stock may have been busy or showing a message.'))
+            return 'failed'
 
-    def start():
+    def worker(manual):
+        result = run_sync()
+        c = load_config()
+        wait = c['busy_retry_minutes'] if result == 'busy' else c['interval_minutes']
+        due[0] = time.time() + wait * 60
+        busy.clear()
+        root.after(0, show)
+
+    def start(manual=False):
         if busy.is_set():
             return
         busy.set()
-        due[0] = time.time() + load_config()['interval_minutes'] * 60
         nxt.set('Syncing now… please don’t use the mouse or keyboard until E-Stock finishes.')
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=worker, args=(manual,), daemon=True).start()
 
     def tick():
         if not busy.is_set():
@@ -741,7 +864,38 @@ def gui(cfg):
                 nxt.set(f'Next sync in {left // 60} min {left % 60:02d} s')
         root.after(1000, tick)
 
-    ttk.Button(bar, text='Sync now', command=start).pack(side='left')
+    def sync_now():
+        # A click on the button is itself mouse use, so Sync now doesn't wait for the PC to be idle.
+        if busy.is_set():
+            return
+        busy.set()
+        nxt.set('Syncing now… please don’t use the mouse or keyboard until E-Stock finishes.')
+
+        def go():
+            try:
+                cli = os.path.join(HERE, 'AlolaStockSync-cli.exe')
+                if getattr(sys, 'frozen', False) and os.path.exists(cli):
+                    try:
+                        subprocess.run([cli, 'run'], cwd=HERE, timeout=load_config()['max_sync_minutes'] * 60,
+                                       creationflags=0x08000000)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.remove(LOCK)
+                        except OSError:
+                            pass
+                        record_error(SyncError('The sync took too long and was stopped.'))
+                else:
+                    try:
+                        sync_once(load_config())
+                    except Exception as e:
+                        record_error(e)
+            finally:
+                due[0] = time.time() + load_config()['interval_minutes'] * 60
+                busy.clear()
+                root.after(0, show)
+        threading.Thread(target=go, daemon=True).start()
+
+    ttk.Button(bar, text='Sync now', command=sync_now).pack(side='left')
     ttk.Button(bar, text='Settings', command=lambda: os.startfile(CONFIG)).pack(side='left', padx=8)
     ttk.Button(bar, text='Log', command=lambda: os.startfile(os.path.join(LOGS, 'sync.log'))).pack(side='left')
     show()
@@ -766,13 +920,24 @@ def main(argv):
             gui(cfg)
         elif cmd == 'run':
             print(sync_once(cfg))
+        elif cmd == 'auto':  # what the window runs every 30 minutes: waits for the PC to be idle
+            try:
+                print(sync_once(cfg, wait_idle=True))
+            except Busy as e:
+                record_error(e)
+                return 3
         elif cmd == 'loop':
             while True:
+                c = load_config()
+                wait = c['interval_minutes']
                 try:
-                    sync_once(load_config())
+                    sync_once(c, wait_idle=True)
+                except Busy as e:
+                    record_error(e)
+                    wait = c['busy_retry_minutes']
                 except Exception as e:
                     record_error(e)
-                time.sleep(load_config()['interval_minutes'] * 60)
+                time.sleep(wait * 60)
         elif cmd == 'export':
             with Lock():
                 saved = export(cfg)
