@@ -48,15 +48,17 @@ jobs:
       - name: Screenshots of the window and the warning box
         shell: pwsh
         run: |
+          Get-Process AlolaStockSync, AlolaStockSync-cli -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-Item -Recurse -Force AlolaSync\logs, AlolaSync\state.json, AlolaSync\sync.lock -ErrorAction SilentlyContinue
           $p = Start-Process -FilePath AlolaSync\AlolaStockSync.exe -WorkingDirectory AlolaSync -PassThru
           Start-Sleep -Seconds 10
           python -c "from PIL import ImageGrab; ImageGrab.grab().save('countdown.png')"
           Start-Sleep -Seconds 25
           python -c "from PIL import ImageGrab; ImageGrab.grab().save('after.png')"
           if ($p.HasExited) { throw "The window closed by itself" }
-          Stop-Process -Id $p.Id -Force
-          Get-Process AlolaStockSync-cli -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 1
+          Get-Process AlolaStockSync, AlolaStockSync-cli -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
           Remove-Item -Recurse -Force AlolaSync\logs, AlolaSync\state.json, AlolaSync\sync.lock -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
@@ -73,7 +75,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Compress-Archive -Path AlolaSync\* -DestinationPath AlolaSync.zip -Force
+          $files = 'AlolaStockSync.exe', 'AlolaStockSync-cli.exe', 'config.json', 'config.example.json', 'README.md', 'start-with-windows.bat', 'stop-starting-with-windows.bat' | ForEach-Object { Join-Path AlolaSync $_ }
+          Compress-Archive -Path $files -DestinationPath AlolaSync.zip -Force
           gh release delete stock-sync-latest --yes --cleanup-tag 2>$null
           gh release create stock-sync-latest AlolaSync.zip --target $env:GITHUB_SHA --prerelease `
             --title "Alola Stock Sync (latest)" `
