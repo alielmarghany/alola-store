@@ -45,6 +45,25 @@ jobs:
           rmdir /s /q logs 2>nul
           del /q state.json sync.lock 2>nul
           exit /b 0
+      - name: Screenshots of the window and the warning box
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath AlolaSync\AlolaStockSync.exe -WorkingDirectory AlolaSync -PassThru
+          Start-Sleep -Seconds 10
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('countdown.png')"
+          Start-Sleep -Seconds 25
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('after.png')"
+          if ($p.HasExited) { throw "The window closed by itself" }
+          Stop-Process -Id $p.Id -Force
+          Get-Process AlolaStockSync-cli -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 1
+          Remove-Item -Recurse -Force AlolaSync\logs, AlolaSync\state.json, AlolaSync\sync.lock -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: |
+            stock-sync/countdown.png
+            stock-sync/after.png
       - uses: actions/upload-artifact@v4
         with:
           name: AlolaSync

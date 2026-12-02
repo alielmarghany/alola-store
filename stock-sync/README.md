@@ -111,7 +111,7 @@ Check the dashboard: **Update from sheet > Automatic stock sync** shows the time
 
 Right-click `start-with-windows.bat` and choose **Run as administrator**, once. It starts Alola Stock Sync now and every time this Windows user logs in, as administrator and with no prompt. Administrator matters: when E-Stock runs as administrator, Windows won't let an ordinary program read or click its windows.
 
-The window shows the last sync, counts down to the next one, and has **Sync now**, **Settings** and **Log** buttons. Automatic syncs wait until nobody has used the mouse or keyboard for 2 minutes (`idle_minutes`), so they never click while the shop is working in E-Stock. If someone is, the program tries again every 5 minutes (`busy_retry_minutes`). A sync that takes over 10 minutes (`max_sync_minutes`) is stopped, so it can't block the next ones.
+The window shows the last sync, counts down to the next one, and has **Sync now**, **Settings** and **Log** buttons. Before each automatic sync, a red box in the bottom-right corner says **Stock sync starts in 10 s – please leave the mouse and keyboard** and counts down (`warn_seconds`). Its **Later** button puts the sync off by 5 minutes (`later_minutes`), for when someone is in the middle of a sale. During the sync the box says not to touch the mouse or keyboard, and it closes by itself when done. A sync that takes over 10 minutes (`max_sync_minutes`) is stopped, so it can't block the next ones.
 
 ### Old way to start it
 

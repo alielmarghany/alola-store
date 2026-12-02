@@ -44,10 +44,10 @@ DEFAULTS = {
     'anon_key': '',
     'sync_key': '',
     'interval_minutes': 30,
-    # Waits until nobody has used the mouse or keyboard for this long, so it never clicks while
-    # the shop is using E-Stock. Then it tries again every few minutes.
-    'idle_minutes': 2,
-    'busy_retry_minutes': 5,
+    # Before each automatic sync a box in the corner warns the shop to leave the mouse and keyboard,
+    # counting down this many seconds. Its Later button puts the sync off by later_minutes.
+    'warn_seconds': 10,
+    'later_minutes': 5,
     'max_sync_minutes': 10,
     'estock': {
         'exe': r'C:\E-Stock\EStock.exe',
@@ -133,25 +133,6 @@ class Lock:
 
 class SyncError(Exception):
     pass
-
-
-class Busy(SyncError):
-    """Not now: someone is using the PC. Tried again in a few minutes."""
-
-
-def idle_seconds():
-    """Seconds since anyone last touched the mouse or keyboard on this PC."""
-    if os.name != 'nt':
-        return 1e9
-    import ctypes
-
-    class LII(ctypes.Structure):
-        _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint)]
-    info = LII()
-    info.cbSize = ctypes.sizeof(info)
-    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
-        return 1e9
-    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
 
 
 def is_admin():
@@ -682,17 +663,8 @@ def send(cfg, rows):
     raise SyncError(f'Couldn’t reach the store: {err}. Check the internet connection.')
 
 
-def sync_once(cfg, do_export=True, path=None, wait_idle=False):
-    """One full sync. Returns a short summary, or raises SyncError.
-
-    wait_idle: for automatic syncs. Raises Busy if someone used the mouse or keyboard in the last
-    idle_minutes, so it never clicks E-Stock while the shop is working in it.
-    """
-    if wait_idle and do_export and cfg['steps']:
-        idle = idle_seconds()
-        if idle < cfg['idle_minutes'] * 60:
-            raise Busy(f'Someone is using the PC (last used {int(idle)} s ago). '
-                       f'Trying again in {cfg["busy_retry_minutes"]} minutes.')
+def sync_once(cfg, do_export=True, path=None):
+    """One full sync. Returns a short summary, or raises SyncError."""
     with Lock():
         state = load_state()
         path = path or cfg['export_file']
@@ -714,12 +686,6 @@ def sync_once(cfg, do_export=True, path=None, wait_idle=False):
 
 
 def record_error(e):
-    if isinstance(e, Busy):
-        log.info('Waiting: %s', e)
-        st = load_state()
-        st.update(waiting=str(e), waiting_at=datetime.now().isoformat(timespec='seconds'))
-        save_state(st)
-        return
     st = load_state()
     st.update(last_error=str(e), last_error_at=datetime.now().isoformat(timespec='seconds'))
     save_state(st)
@@ -806,31 +772,24 @@ def gui(cfg):
             lines.append('No sync yet.')
         if st.get('last_error') and (st.get('last_error_at') or '') > (st.get('last_ok') or ''):
             lines.append(f'Last try failed ({st["last_error_at"].replace("T", " ")}): {st["last_error"]}')
-        if st.get('waiting') and (st.get('waiting_at') or '') > max(st.get('last_ok') or '', st.get('last_error_at') or ''):
-            lines.append(st['waiting'])
         if os.name == 'nt' and not is_admin():
             lines.append('Not running as administrator. If syncs fail, run start-with-windows.bat as administrator.')
         status.set('\n'.join(lines))
 
     def run_sync():
-        """One automatic sync. In the built program it runs as a separate process, so a sync that
-        gets stuck (E-Stock not answering, say) is stopped after max_sync_minutes."""
+        """One sync. In the built program it runs as a separate process, so a sync that gets stuck
+        (E-Stock not answering, say) is stopped after max_sync_minutes."""
         c = load_config()
         cli = os.path.join(HERE, 'AlolaStockSync-cli.exe')
         if not (getattr(sys, 'frozen', False) and os.path.exists(cli)):
             try:
-                sync_once(c, wait_idle=True)
-                return 'ok'
-            except Busy as e:
-                record_error(e)
-                return 'busy'
+                sync_once(c)
             except Exception as e:
                 record_error(e)
-                return 'failed'
+            return
         try:
-            r = subprocess.run([cli, 'auto'], cwd=HERE, timeout=c['max_sync_minutes'] * 60,
-                               creationflags=0x08000000)  # no black window
-            return {0: 'ok', 3: 'busy'}.get(r.returncode, 'failed')
+            subprocess.run([cli, 'run'], cwd=HERE, timeout=c['max_sync_minutes'] * 60,
+                           creationflags=0x08000000)  # no black window
         except subprocess.TimeoutExpired:
             try:
                 os.remove(LOCK)
@@ -838,62 +797,86 @@ def gui(cfg):
                 pass
             record_error(SyncError(f'The sync took over {c["max_sync_minutes"]} minutes and was stopped. '
                                    'E-Stock may have been busy or showing a message.'))
-            return 'failed'
 
-    def worker(manual):
-        result = run_sync()
-        c = load_config()
-        wait = c['busy_retry_minutes'] if result == 'busy' else c['interval_minutes']
-        due[0] = time.time() + wait * 60
+    # The warning box: small, always on top, in the bottom-right corner, away from E-Stock's
+    # buttons and the Save box, which the sync clicks.
+    box = {}
+
+    def open_box():
+        w = tk.Toplevel(root)
+        w.overrideredirect(True)
+        w.attributes('-topmost', True)
+        W, H = 400, 130
+        w.geometry(f'{W}x{H}+{root.winfo_screenwidth() - W - 12}+{root.winfo_screenheight() - H - 60}')
+        f = tk.Frame(w, bg='#b42318', padx=14, pady=10)
+        f.pack(fill='both', expand=True)
+        title = tk.StringVar()
+        sub = tk.StringVar()
+        tk.Label(f, textvariable=title, bg='#b42318', fg='white', font=('Segoe UI', 13, 'bold'),
+                 wraplength=370, justify='left').pack(anchor='w')
+        tk.Label(f, textvariable=sub, bg='#b42318', fg='white', font=('Segoe UI', 10),
+                 wraplength=370, justify='left').pack(anchor='w', pady=(4, 6))
+        later = tk.Button(f, text=f'Later ({load_config()["later_minutes"]} min)', command=put_off)
+        later.pack(anchor='e')
+        box.update(win=w, title=title, sub=sub, later=later)
+
+    def close_box():
+        if box.get('win'):
+            box['win'].destroy()
+        box.clear()
+
+    def put_off():
+        close_box()
+        due[0] = time.time() + load_config()['later_minutes'] * 60
         busy.clear()
         root.after(0, show)
 
-    def start(manual=False):
+    def countdown(left):
+        if not box:
+            return  # put off
+        if left > 0:
+            box['title'].set(f'Stock sync starts in {left} s')
+            box['sub'].set('Please leave the mouse and keyboard. E-Stock will open the stock report by itself.')
+            nxt.set(f'Stock sync starts in {left} s')
+            root.after(1000, countdown, left - 1)
+        else:
+            launch()
+
+    def launch():
+        if box:
+            box['later'].pack_forget()
+            box['title'].set('Syncing stock… don’t touch the mouse or keyboard')
+            box['sub'].set('This takes about a minute. This box closes by itself when it’s done.')
+        nxt.set('Syncing now… please don’t use the mouse or keyboard until E-Stock finishes.')
+
+        def work():
+            try:
+                run_sync()
+            finally:
+                due[0] = time.time() + load_config()['interval_minutes'] * 60
+                busy.clear()
+                root.after(0, close_box)
+                root.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
+
+    def start(warn):
         if busy.is_set():
             return
         busy.set()
-        nxt.set('Syncing now… please don’t use the mouse or keyboard until E-Stock finishes.')
-        threading.Thread(target=worker, args=(manual,), daemon=True).start()
+        open_box()
+        countdown(warn) if warn > 0 else launch()
 
     def tick():
         if not busy.is_set():
             if time.time() >= due[0]:
-                start()
+                start(load_config()['warn_seconds'])
             else:
                 left = int(due[0] - time.time())
                 nxt.set(f'Next sync in {left // 60} min {left % 60:02d} s')
         root.after(1000, tick)
 
     def sync_now():
-        # A click on the button is itself mouse use, so Sync now doesn't wait for the PC to be idle.
-        if busy.is_set():
-            return
-        busy.set()
-        nxt.set('Syncing now… please don’t use the mouse or keyboard until E-Stock finishes.')
-
-        def go():
-            try:
-                cli = os.path.join(HERE, 'AlolaStockSync-cli.exe')
-                if getattr(sys, 'frozen', False) and os.path.exists(cli):
-                    try:
-                        subprocess.run([cli, 'run'], cwd=HERE, timeout=load_config()['max_sync_minutes'] * 60,
-                                       creationflags=0x08000000)
-                    except subprocess.TimeoutExpired:
-                        try:
-                            os.remove(LOCK)
-                        except OSError:
-                            pass
-                        record_error(SyncError('The sync took too long and was stopped.'))
-                else:
-                    try:
-                        sync_once(load_config())
-                    except Exception as e:
-                        record_error(e)
-            finally:
-                due[0] = time.time() + load_config()['interval_minutes'] * 60
-                busy.clear()
-                root.after(0, show)
-        threading.Thread(target=go, daemon=True).start()
+        start(0)  # the person pressing the button already knows
 
     ttk.Button(bar, text='Sync now', command=sync_now).pack(side='left')
     ttk.Button(bar, text='Settings', command=lambda: os.startfile(CONFIG)).pack(side='left', padx=8)
@@ -920,24 +903,13 @@ def main(argv):
             gui(cfg)
         elif cmd == 'run':
             print(sync_once(cfg))
-        elif cmd == 'auto':  # what the window runs every 30 minutes: waits for the PC to be idle
-            try:
-                print(sync_once(cfg, wait_idle=True))
-            except Busy as e:
-                record_error(e)
-                return 3
         elif cmd == 'loop':
             while True:
-                c = load_config()
-                wait = c['interval_minutes']
                 try:
-                    sync_once(c, wait_idle=True)
-                except Busy as e:
-                    record_error(e)
-                    wait = c['busy_retry_minutes']
+                    sync_once(load_config())
                 except Exception as e:
                     record_error(e)
-                time.sleep(wait * 60)
+                time.sleep(load_config()['interval_minutes'] * 60)
         elif cmd == 'export':
             with Lock():
                 saved = export(cfg)

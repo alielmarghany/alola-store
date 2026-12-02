@@ -198,15 +198,6 @@ class Sending(unittest.TestCase):
         self.assertTrue(saved.endswith('stock-new.xls'))
         self.assertEqual(seen['target'], saved)
 
-    def test_automatic_syncs_wait_while_someone_uses_the_pc(self):
-        cfg = app.merge(self.cfg, {'steps': [{'do': 'wait', 'seconds': 0}]})
-        with mock.patch.object(app, 'idle_seconds', return_value=20):
-            with self.assertRaises(app.Busy):
-                app.sync_once(cfg, wait_idle=True)
-        app.record_error(app.Busy('Someone is using the PC.'))
-        self.assertIn('using the PC', app.load_state()['waiting'])
-        self.assertNotIn('last_error', app.load_state())  # waiting isn't a failure
-
     def test_refuses_an_export_much_smaller_than_the_last(self):
         app.save_state({'last_rows': 100})
         with self.assertRaisesRegex(app.SyncError, 'cut short'):
