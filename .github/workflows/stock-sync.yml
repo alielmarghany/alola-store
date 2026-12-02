@@ -76,9 +76,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = 'AlolaStockSync.exe', 'AlolaStockSync-cli.exe', 'config.json', 'config.example.json', 'README.md', 'start-with-windows.bat', 'stop-starting-with-windows.bat' | ForEach-Object { Join-Path AlolaSync $_ }
+          Copy-Item countdown.png build-check-countdown.png
+          Copy-Item after.png build-check-after.png
           Compress-Archive -Path $files -DestinationPath AlolaSync.zip -Force
           gh release delete stock-sync-latest --yes --cleanup-tag 2>$null
-          gh release create stock-sync-latest AlolaSync.zip --target $env:GITHUB_SHA --prerelease `
+          gh release create stock-sync-latest AlolaSync.zip build-check-countdown.png build-check-after.png --target $env:GITHUB_SHA --prerelease `
             --title "Alola Stock Sync (latest)" `
             --notes "Windows program for the shop PC. Unzip into C:\AlolaSync, put the sync key in config.json. Built from $env:GITHUB_SHA."
           if ($LASTEXITCODE -ne 0) { throw "Couldn't publish the download" }
