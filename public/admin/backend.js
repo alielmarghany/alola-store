@@ -49,10 +49,16 @@ window.AdminDB = (function () {
   }
   async function saveProduct(id, body, previousImage) {
     const row = cleanProduct(body);
-    const { error } = id ? await sb.from('products').update(row).eq('id', id) : await sb.from('products').insert(row);
+    const { data, error } = id ? await sb.from('products').update(row).eq('id', id).select('id').single() : await sb.from('products').insert(row).select('id').single();
     if (error?.code === '23505') throw new Error('That product code is already used by another product');
     check(error);
     if (previousImage && previousImage !== row.image) await removeImage(previousImage);
+    return data.id;
+  }
+  /** Options (e.g. Size, Colour) and one row per combination; the database checks them and keeps the product's stock in step. */
+  async function saveVariants(id, options, variants) {
+    try { return await rpc('admin_save_variants', { p_product: id, p_options: options, p_variants: variants }); }
+    catch (e) { if (/duplicate key|23505/.test(e.message)) throw new Error('A variation code is already used by another product or variation'); throw e; }
   }
   async function deleteProduct(p) {
     const { error } = await sb.from('products').delete().eq('id', p.id);
@@ -189,7 +195,7 @@ window.AdminDB = (function () {
     customers: ({ q = '', sort = 'recent', page = 1 } = {}) => rpc('admin_list_customers', { p_q: q, p_sort: sort, p_page: page }),
     customer: id => rpc('admin_get_customer', { p_id: id }),
     products: () => rpc('admin_list_products'),
-    saveProduct, deleteProduct, upload,
+    saveProduct, saveVariants, deleteProduct, upload,
     importSheet: rows => rpc('admin_import_sheet', { p_rows: rows }),
     syncStatus: () => rpc('admin_sync_status'),
     newSyncKey: () => rpc('admin_new_sync_key'),

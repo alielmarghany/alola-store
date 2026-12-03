@@ -903,3 +903,46 @@ test('J&T: governorate prices, pickup details and shipments', async () => {
   await assert.rejects(staff("select admin_record_shipment($1, 'R', 'B', 'S')", [id]), /cancelled/);
   await db.query('delete from admins where user_id = $1', [STAFF]);
 });
+
+test('variations: options, own stock and price, checkout and cancelling', async () => {
+  const p = (await one(db.query("insert into products (name, brand, category, price, stock) values ('Variant Lipstick', 'Test', 'Makeup', 300, 0) returning id").then(r => r.rows))).id;
+  const save = (opts, vars) => admin('select admin_save_variants($1, $2::text[], $3::jsonb) r', [p, opts, JSON.stringify(vars)]).then(x => x[0].r);
+  await assert.rejects(anon('select admin_save_variants($1, $2::text[], $3::jsonb)', [p, '{Shade}', '[]']));
+  await assert.rejects(save('{Shade}', [{ opts: ['Red'], stock: 2 }, { opts: ['red'], stock: 1 }]), /same options/);
+  await assert.rejects(save('{Shade,Size}', [{ opts: ['Red'], stock: 2 }]), /value for every option/);
+  await assert.rejects(save('{Shade}', [{ opts: ['Red'], stock: 2, compare_at: 200 }]), /original price/);
+  let vs = await save('{Shade}', [{ opts: ['Red'], stock: 2, code: 'VAR-RED' }, { opts: ['Nude'], stock: 5, price: 350 }, { opts: ['Pink'], stock: 9, active: false }]);
+  assert.equal(vs.length, 3);
+  assert.equal((await one(db.query('select stock from products where id = $1', [p]).then(r => r.rows))).stock, 7, 'product stock = live variations');
+  const [red, nude, pink] = vs.map(v => v.id);
+  assert.equal((await anon('select id from product_variants where product_id = $1', [p])).length, 2, 'hidden variation not public');
+
+  await assert.rejects(order({ items: [{ id: p, qty: 1 }] }), /choose an option/);
+  await assert.rejects(order({ items: [{ id: p, qty: 1, variant: pink }] }), /no longer available/);
+  await assert.rejects(order({ items: [{ id: p, qty: 3, variant: red }] }), /Only 2 left of Variant Lipstick \(Red\)/);
+  const o = await order({ items: [{ id: p, qty: 2, variant: red }, { id: p, qty: 1, variant: nude }] });
+  assert.equal(o.subtotal, 2 * 300 + 350);
+  const left = await db.query('select id, stock from product_variants where product_id = $1 order by id', [p]);
+  assert.deepEqual(left.rows.map(r => r.stock), [0, 4, 9]);
+  assert.equal((await one(db.query('select stock from products where id = $1', [p]).then(r => r.rows))).stock, 4);
+  const id = Number(o.number.slice(4)) - 10000;
+  const got = (await one(admin('select admin_get_order($1) r', [id]))).r;
+  assert.deepEqual(got.items.map(i => [i.variant, i.code, i.price]), [['Red', 'VAR-RED', 300], ['Nude', null, 350]]);
+  const prev = (await one(anon("select preview_discount('NOPE', $1::jsonb) r", [JSON.stringify([{ id: p, qty: 1, variant: nude }])]))).r;
+  assert.ok(prev.error, 'unknown code still errors');
+
+  await admin("select admin_set_order_status($1, 'cancelled')", [id]);
+  assert.deepEqual((await db.query('select stock from product_variants where product_id = $1 order by id', [p])).rows.map(r => r.stock), [2, 5, 9]);
+  await admin("select admin_set_order_status($1, 'pending')", [id]);
+  assert.deepEqual((await db.query('select stock from product_variants where product_id = $1 order by id', [p])).rows.map(r => r.stock), [0, 4, 9]);
+
+  // The stock sheet matches a variation's own code.
+  await db.query('select import_item_rows($1::jsonb)', [JSON.stringify([{ code: 'VAR-RED', stock: 6 }])]);
+  assert.equal((await one(db.query('select stock from product_variants where id = $1', [red]).then(r => r.rows))).stock, 6);
+  // Removing a variation keeps past orders' names.
+  vs = await save('{Shade}', [{ id: nude, opts: ['Nude'], stock: 4, price: 350 }]);
+  assert.equal(vs.length, 1);
+  assert.equal((await one(db.query("select variant from order_items where order_id = $1 and variant = 'Red'", [id]).then(r => r.rows))).variant, 'Red');
+  await save('{}', []);
+  await db.query('delete from products where id = $1', [p]);
+});

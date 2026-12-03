@@ -43,7 +43,7 @@ window.A = (function () {
   // Live offers load with the products, so cards can show them straight away.
   let OFFERS = [];
   const products = () => (productsP ||= Promise.all([
-    rest('products?select=*&active=eq.true&order=featured.desc,id'),
+    rest('products?select=*,variants:product_variants(id,opts,code,price,compare_at,stock,image,sort)&active=eq.true&order=featured.desc,id&variants.order=sort,id'),
     rest('offers?select=id,type,title,title_ar,applies_to,targets,priority&order=priority.desc,id').catch(() => []), // without offers, the store still works
   ]).then(([list, offers]) => { OFFERS = offers; return list; }));
   /** The live offers a product counts toward, highest priority first. */
@@ -53,7 +53,7 @@ window.A = (function () {
   /** What the database gives a cart: {discount, offers, gifts, codes_allowed}. */
   let offerMemo = { key: '', p: null };
   function cartOffers(lines) {
-    const items = lines.map(l => ({ id: l.p.id, qty: l.qty }));
+    const items = cartItems(lines);
     const key = JSON.stringify(items);
     if (!items.length || !OFFERS.length) return Promise.resolve({ discount: 0, offers: [], gifts: [], codes_allowed: true });
     if (offerMemo.key !== key) offerMemo = { key, p: rpc('cart_offers', { p_items: items }).catch(() => ({ discount: 0, offers: [], gifts: [], codes_allowed: true })) };
@@ -141,7 +141,23 @@ window.A = (function () {
   const rating = p => p.rating_count
     ? `<div class="rt"><span class="st" aria-hidden="true">${starStr(p.rating)}</span><span>${p.rating.toFixed(1)}<span class="cnt"> (${p.rating_count})</span></span><span class="sr">out of 5</span></div>`
     : '';
-  const price = p => `${fmt(p.price)}${p.compare_at ? `<s>${fmt(p.compare_at)}</s>` : ''}`;
+  // ------------------------------------------------ variations (e.g. 50 ml / Red): each has its own stock, and may have its own price and photo
+  const hasVars = p => !!(p.options?.length && p.variants?.length);
+  const vlabel = v => v.opts.join(' / ');
+  const vprice = (p, v) => v?.price ?? p.price;
+  const vcompare = (p, v) => (v ? (v.price == null ? v.compare_at ?? p.compare_at : v.compare_at) : p.compare_at);
+  /** One price, or "From" the lowest when variations cost different amounts. */
+  const price = (p, v) => {
+    if (!v && hasVars(p)) {
+      const ps = p.variants.map(x => vprice(p, x));
+      if (new Set(ps).size > 1) return `<span class="from">From</span> ${fmt(Math.min(...ps))}`;
+      v = p.variants[0];
+    }
+    const c = vcompare(p, v);
+    return `${fmt(vprice(p, v))}${c ? `<s>${fmt(c)}</s>` : ''}`;
+  };
+  /** Cart lines as the database wants them. */
+  const cartItems = lines => lines.map(l => (l.v ? { id: l.p.id, qty: l.qty, variant: l.v.id } : { id: l.p.id, qty: l.qty }));
   /** A product's own page, e.g. anua-niacinamide-serum-12.html. scripts/build-seo.mjs builds the same names. */
   const slug = p => {
     const n = p.name.toLowerCase().startsWith(p.brand.toLowerCase()) ? p.name : `${p.brand} ${p.name}`;
@@ -150,7 +166,7 @@ window.A = (function () {
   const url = p => `${slug(p)}.html`;
   function tagHtml(p) {
     if (p.stock <= 0) return '<span class="tag out">Sold out</span>';
-    if (p.compare_at) return `<span class="tag sale">-${Math.round((1 - p.price / p.compare_at) * 100)}%</span>`;
+    if (p.compare_at && !hasVars(p)) return `<span class="tag sale">-${Math.round((1 - p.price / p.compare_at) * 100)}%</span>`;
     return p.tag ? `<span class="tag">${esc(p.tag)}</span>` : '';
   }
   const card = (p, i = 0) => `<article class="card" style="--d:${i}" data-id="${p.id}">
@@ -158,7 +174,7 @@ window.A = (function () {
       <button class="heart${saved().includes(p.id) ? ' on' : ''}" data-heart="${p.id}" aria-label="Save ${esc(pname(p))}" aria-pressed="${saved().includes(p.id)}">${ICON.heart}</button>
       ${media(p)}</div>
     <div class="info"><div class="br" translate="no">${esc(p.brand)}</div><h3 class="nm"><a href="${url(p)}">${esc(pname(p))}</a></h3>${rating(p)}${offerBadge(p)}
-      <div class="row"><div class="pr">${price(p)}</div><button class="add" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>${p.stock <= 0 ? 'Sold out' : 'Add +'}</button></div></div>
+      <div class="row"><div class="pr">${price(p)}</div>${hasVars(p) && p.stock > 0 ? `<a class="add" href="${url(p)}">Choose</a>` : `<button class="add" data-add="${p.id}" ${p.stock <= 0 ? 'disabled' : ''}>${p.stock <= 0 ? 'Sold out' : 'Add +'}</button>`}</div></div>
   </article>`;
 
   // ------------------------------------------------ saved items
@@ -174,14 +190,18 @@ window.A = (function () {
   // ------------------------------------------------ cart
   const getCart = () => load('alola_cart', {});
   const setCart = c => { save('alola_cart', c); renderCart(); };
-  function addToCart(id, qty = 1) {
+  // The cart is {key: qty}; the key is the product id, or "id:variation id" for a product with variations.
+  function addToCart(id, qty = 1, vid = null) {
     return products().then(list => {
       const p = list.find(x => x.id === id);
-      if (!p || p.stock <= 0) { toast('This product is sold out'); return false; }
-      const c = getCart();
-      const next = (c[id] || 0) + qty;
-      if (next > p.stock) { toast(`Only ${p.stock} left in stock`); c[id] = p.stock; setCart(c); return false; }
-      c[id] = next; setCart(c);
+      const v = vid && p ? p.variants?.find(x => x.id === vid) : null;
+      if (p && hasVars(p) && !v) { location.href = url(p); return false; } // choose the size or colour on its page first
+      const stock = v ? v.stock : p?.stock;
+      if (!p || stock <= 0) { toast('This product is sold out'); return false; }
+      const c = getCart(), key = v ? `${id}:${v.id}` : String(id);
+      const next = (c[key] || 0) + qty;
+      if (next > stock) { toast(`Only ${stock} left in stock`); c[key] = stock; setCart(c); return false; }
+      c[key] = next; setCart(c);
       window.AlolaTrack?.send('add_to_cart', { product_id: id, qty });
       return true;
     });
@@ -189,10 +209,13 @@ window.A = (function () {
   async function cartLines() {
     const list = await products(); const c = getCart();
     const lines = []; let changed = false;
-    for (const id of Object.keys(c)) {
-      const p = list.find(x => x.id === Number(id));
-      if (!p) { delete c[id]; changed = true; continue; } // removed from the store since it was added
-      lines.push({ p, qty: c[id] });
+    for (const key of Object.keys(c)) {
+      const [id, vid] = key.split(':').map(Number);
+      const p = list.find(x => x.id === id);
+      const v = p && vid ? p.variants?.find(x => x.id === vid) : null;
+      // Removed from the store since it was added, or its options changed.
+      if (!p || (vid && !v) || (!vid && hasVars(p))) { delete c[key]; changed = true; continue; }
+      lines.push({ p, v, key, qty: c[key], price: vprice(p, v), stock: v ? v.stock : p.stock });
     }
     if (changed) save('alola_cart', c);
     return lines;
@@ -200,7 +223,7 @@ window.A = (function () {
   /** area: undefined uses the store's fee; null means PostEx areas exist but none is chosen yet (shipping is then null).
    *  offer: the automatic offers' discount, which comes off before free delivery is checked. */
   const totals = (lines, cfg, area, offer = 0) => {
-    const subtotal = lines.reduce((s, l) => s + l.p.price * l.qty, 0), net = subtotal - offer;
+    const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0), net = subtotal - offer;
     const shipping = !lines.length || net >= cfg.freeShippingOver ? 0
       : area === undefined ? cfg.shippingFee : area === null ? null : (area.price ?? cfg.shippingFee);
     return { subtotal, offer, net, shipping, total: net + (shipping || 0), count: lines.reduce((s, l) => s + l.qty, 0) };
@@ -214,9 +237,9 @@ window.A = (function () {
     if (run !== cartRun) return; // a newer update has taken over
     // With an area list or governorate prices, delivery depends on where it goes, chosen at checkout.
     const t = totals(lines, cfg, list.length || gl.some(g => g.price !== null) ? null : undefined, q.discount);
-    box.innerHTML = lines.length ? lines.map(({ p, qty }) => `<div class="ci"><a class="thumb ph-${esc(p.category)}" href="${url(p)}" aria-label="${esc(pname(p))}">${media(p)}</a>
-      <div class="ci-m"><b>${esc(pname(p))}</b><small>${esc(p.brand)} · ${fmt(p.price)}</small></div>
-      <div class="qt"><button data-cq="${p.id}" data-d="-1" aria-label="Remove one ${esc(pname(p))}">−</button><span>${qty}</span><button data-cq="${p.id}" data-d="1" aria-label="Add one ${esc(pname(p))}">+</button></div></div>`).join('')
+    box.innerHTML = lines.length ? lines.map(({ p, v, key, qty, price: pr }) => `<div class="ci"><a class="thumb ph-${esc(p.category)}" href="${url(p)}" aria-label="${esc(pname(p))}">${media(v?.image ? { ...p, image: v.image } : p)}</a>
+      <div class="ci-m"><b>${esc(pname(p))}</b>${v ? `<span class="ci-v" translate="no">${esc(vlabel(v))}</span>` : ''}<small>${esc(p.brand)} · ${fmt(pr)}</small></div>
+      <div class="qt"><button data-cq="${esc(key)}" data-d="-1" aria-label="Remove one ${esc(pname(p))}">−</button><span>${qty}</span><button data-cq="${esc(key)}" data-d="1" aria-label="Add one ${esc(pname(p))}">+</button></div></div>`).join('')
       : `<div class="empty"><h3>Your cart is empty</h3><p>Find something you’ll love.</p><p style="margin-top:14px"><a class="btn dk" href="shop.html">Browse products</a></p></div>`;
     $$('.cart-count').forEach(el => el.textContent = t.count);
     $('#cartFoot').hidden = !lines.length;
@@ -346,11 +369,11 @@ window.A = (function () {
       }
       const cq = e.target.closest('[data-cq]');
       if (cq) {
-        const id = Number(cq.dataset.cq), d = Number(cq.dataset.d);
-        const c = getCart(), list = await products(), p = list.find(x => x.id === id);
-        const next = (c[id] || 0) + d;
-        if (d > 0 && p && next > p.stock) return toast(`Only ${p.stock} left in stock`);
-        if (next <= 0) delete c[id]; else c[id] = next;
+        const key = cq.dataset.cq, d = Number(cq.dataset.d);
+        const c = getCart(), line = (await cartLines()).find(l => l.key === key);
+        const next = (c[key] || 0) + d;
+        if (d > 0 && line && next > line.stock) return toast(`Only ${line.stock} left in stock`);
+        if (next <= 0) delete c[key]; else c[key] = next;
         setCart(c);
       }
     });
@@ -386,5 +409,5 @@ window.A = (function () {
     requestAnimationFrame(f);
   }
 
-  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, slug, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
+  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, cartItems, offerLines, media, card, rating, price, hasVars, vlabel, vprice, vcompare, url, slug, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
 })();

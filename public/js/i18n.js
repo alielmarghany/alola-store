@@ -85,7 +85,7 @@ window.T = (function () {
     'Products could not be loaded. Please refresh the page.': 'تعذر تحميل المنتجات. يرجى تحديث الصفحة.',
 
     // product cards + tags
-    'Add +': 'أضيفي +', 'Sold out': 'نفد', 'New': 'جديد', 'Best seller': 'الأكثر مبيعًا', 'Sale': 'تخفيض', 'Offer 1+1': 'عرض 1+1',
+    'Add +': 'أضيفي +', 'Choose': 'اختاري', 'From': 'من', 'Sold out': 'نفد', 'New': 'جديد', 'Best seller': 'الأكثر مبيعًا', 'Sale': 'تخفيض', 'Offer 1+1': 'عرض 1+1',
     'Added to cart': 'أضيف إلى السلة', 'Saved to your list': 'أضيف إلى قائمتك', 'Removed from your list': 'أزيل من قائمتك',
     'This product is sold out': 'هذا المنتج نفد',
 

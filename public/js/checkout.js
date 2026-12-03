@@ -16,7 +16,7 @@
 
   // The code the customer applied. The database works out what it's worth, here and again when the order is placed.
   let appliedCode = null;
-  const cartItems = lines => lines.map(l => ({ id: l.p.id, qty: l.qty }));
+  const cartItems = A.cartItems;
   let summaryRun = 0;
   // With an area list, delivery is the chosen area's price; otherwise the chosen governorate's.
   // null until one is chosen, when prices differ by place; undefined means the standard fee everywhere.
@@ -43,7 +43,7 @@
       else if (t.shipping === null && d.shipping) { discount = d.discount; t.total = t.net - d.discount; } // area not chosen yet
       else { discount = d.discount; t.shipping = d.shipping; t.total = d.total; }
     }
-    box.innerHTML = `${lines.map(({ p, qty }) => `<div class="ci"><div class="thumb ph-${esc(p.category)}">${media(p)}</div><div class="ci-m"><b>${esc(A.pname(p))}</b><small>${esc(p.brand)} · ${qty} × ${fmt(p.price)}</small></div><b>${fmt(p.price * qty)}</b></div>`).join('')}
+    box.innerHTML = `${lines.map(({ p, v, qty, price }) => `<div class="ci"><div class="thumb ph-${esc(p.category)}">${media(v?.image ? { ...p, image: v.image } : p)}</div><div class="ci-m"><b>${esc(A.pname(p))}</b>${v ? `<span class="ci-v" translate="no">${esc(A.vlabel(v))}</span>` : ''}<small>${esc(p.brand)} · ${qty} × ${fmt(price)}</small></div><b>${fmt(price * qty)}</b></div>`).join('')}
       <div style="height:12px"></div><div class="tot"><span>Subtotal</span><span>${fmt(t.subtotal)}</span></div>
       ${A.offerLines(q)}
       ${discount ? `<div class="tot disc"><span>Discount (${esc(appliedCode)})</span><span>−${fmt(discount)}</span></div>` : ''}

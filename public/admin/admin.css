@@ -484,3 +484,15 @@ h1,h2,h3{text-wrap:balance}
   .rc-a4 .rc-h img{height:48px}
   .rc-a4 .rc-tot td{font-size:18px}
 }
+/* product options and variations */
+.v-hint{color:var(--mute);font-size:13px;margin:0 0 12px}
+#optRows .f2{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+#addOpt{margin-bottom:12px}
+.vgrid{margin-top:4px;border-radius:14px}
+.vgrid th,.vgrid td{padding:6px 8px;white-space:nowrap}
+.vgrid .in{min-height:36px;padding:6px 9px;min-width:74px}
+.vgrid input[data-vf="code"]{min-width:110px}
+.vimg{display:flex;gap:6px;align-items:center}
+.vimg label{position:relative;overflow:hidden}
+.vimg img{border-radius:8px;object-fit:cover}
+.vgrid .btn{min-height:34px;padding:4px 10px}

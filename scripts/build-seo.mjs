@@ -12,7 +12,7 @@ const ROOT = path.join(import.meta.dirname, '..', 'public');
 const config = fs.readFileSync(path.join(ROOT, 'js', 'config.js'), 'utf8');
 const SB = config.match(/url:\s*'([^']+)'/)[1], KEY = config.match(/anonKey:\s*'([^']+)'/)[1];
 
-const res = await fetch(`${SB}/rest/v1/products?select=*&active=eq.true&order=featured.desc,id`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
+const res = await fetch(`${SB}/rest/v1/products?select=*,variants:product_variants(price,stock)&active=eq.true&order=featured.desc,id`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
 if (!res.ok) throw new Error(`Could not load products: ${res.status} ${await res.text()}`);
 const products = await res.json();
 if (!products.length) throw new Error('No products came back; refusing to publish an empty sitemap.');
@@ -45,10 +45,14 @@ for (const old of fs.readdirSync(ROOT)) if (/-\d+\.html$/.test(old)) fs.unlinkSy
 for (const p of products) {
   const page = `${slug(p)}.html`, url = `${SITE}/${page}`;
   const inStock = p.stock > 0;
+  // A product with variations that cost different amounts is listed with its lowest and highest price.
+  const prices = [...new Set((p.variants || []).map(v => v.price ?? p.price))];
+  const low = prices.length ? Math.min(...prices) : p.price, high = prices.length ? Math.max(...prices) : p.price;
+  const shown = low === high ? fmt(low) : `From ${fmt(low)}`;
   const title = `${p.name} | ${p.brand} in Egypt | Alola`;
   const desc = clip(p.description, 120)
-    ? `${clip(p.description, 110)} ${fmt(p.price)} EGP, cash on delivery across Egypt.`
-    : `Buy ${p.name} by ${p.brand} in Egypt for ${fmt(p.price)} EGP. 100% authentic, cash on delivery, delivery in 3–4 days.`;
+    ? `${clip(p.description, 110)} ${shown} EGP, cash on delivery across Egypt.`
+    : `Buy ${p.name} by ${p.brand} in Egypt for ${low === high ? '' : 'from '}${fmt(low)} EGP. 100% authentic, cash on delivery, delivery in 3–4 days.`;
   const img = shareImage(p);
   const data = {
     '@context': 'https://schema.org',
@@ -61,10 +65,10 @@ for (const p of products) {
     ...(p.image ? { image: [p.image] } : {}),
     ...(p.description ? { description: clip(p.description, 5000) } : {}),
     offers: {
-      '@type': 'Offer',
+      '@type': low === high ? 'Offer' : 'AggregateOffer',
       url,
       priceCurrency: 'EGP',
-      price: String(p.price),
+      ...(low === high ? { price: String(low) } : { lowPrice: String(low), highPrice: String(high), offerCount: p.variants.length }),
       availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       itemCondition: 'https://schema.org/NewCondition',
       seller: { '@type': 'Organization', name: 'Alola' },
@@ -76,14 +80,14 @@ for (const p of products) {
     `<link rel="canonical" href="${url}">`,
     `<meta property="og:type" content="product">`,
     `<meta property="og:site_name" content="Alola">`,
-    `<meta property="og:title" content="${esc(`${p.name} | ${fmt(p.price)} EGP`)}">`,
+    `<meta property="og:title" content="${esc(`${p.name} | ${shown} EGP`)}">`,
     `<meta property="og:description" content="${esc(desc)}">`,
     `<meta property="og:url" content="${url}">`,
     `<meta property="og:image" content="${img.url}">`,
     `<meta property="og:image:width" content="${img.w}">`,
     `<meta property="og:image:height" content="${img.h}">`,
     `<meta property="og:image:alt" content="${esc(`${p.brand} ${p.name}`)}">`,
-    `<meta property="product:price:amount" content="${p.price}">`,
+    `<meta property="product:price:amount" content="${low}">`,
     `<meta property="product:price:currency" content="EGP">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`,
@@ -93,7 +97,7 @@ for (const p of products) {
     + `<a href="shop.html">All products</a>`
     + (p.image ? `<img src="${esc(p.image)}" alt="${esc(`${p.brand} ${p.name}`)}" width="300" height="300">` : '')
     + `<p>${esc(p.brand)} · ${esc(p.category)}</p><h1>${esc(p.name)}</h1>`
-    + `<p>${fmt(p.price)} EGP · ${inStock ? 'In stock' : 'Sold out'} · Cash on delivery across Egypt</p>`
+    + `<p>${shown} EGP · ${inStock ? 'In stock' : 'Sold out'} · Cash on delivery across Egypt</p>`
     + (p.description ? `<p>${esc(p.description)}</p>` : '')
     + `</div></main>`;
   let html = template.replace(/<title>[^<]*<\/title>/, head).replace(/<main class="wrap" id="pd"[^>]*><\/main>/, body);

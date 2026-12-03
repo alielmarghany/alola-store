@@ -732,7 +732,7 @@
         <b>${esc(o.customer_name)}</b><div>${esc(o.phone)}</div><div>${esc(o.area ? `${o.area}, ${o.city}` : o.city)}</div><div>${esc(o.address)}</div>
         ${o.notes ? `<div class="rc-note">Note <span class="ar">ملاحظة</span>: ${esc(o.notes)}</div>` : ''}</div>
       <table class="rc-items"><thead><tr><th>Item <span class="ar">المنتج</span></th><th class="r">Qty</th><th class="r">Total</th></tr></thead><tbody>
-        ${o.items.map(i => `<tr><td>${esc(i.name)}<small>${i.gift ? 'Free gift · هدية · ' : ''}${i.code ? `${esc(i.code)} · ` : ''}${esc(i.brand)} · ${fmt(i.price)}</small></td><td class="r">${i.qty}</td><td class="r nowrap">${fmt(i.qty * i.price)}</td></tr>`).join('')}
+        ${o.items.map(i => `<tr><td>${esc(i.name)}${i.variant ? ` (${esc(i.variant)})` : ''}<small>${i.gift ? 'Free gift · هدية · ' : ''}${i.code ? `${esc(i.code)} · ` : ''}${esc(i.brand)} · ${fmt(i.price)}</small></td><td class="r">${i.qty}</td><td class="r nowrap">${fmt(i.qty * i.price)}</td></tr>`).join('')}
       </tbody></table>
       <table class="rc-sum">
         ${row('Subtotal', 'المجموع', fmt(o.subtotal))}
@@ -858,7 +858,7 @@
       <div class="card"><h2>Status</h2><div class="steps" id="steps" role="group" aria-label="Order status">${STATUSES.map(s => `<button data-s="${s}" class="${s === 'cancelled' ? 'can ' : ''}${o.status === s ? 'on' : ''}" aria-pressed="${o.status === s}">${cap(s)}</button>`).join('')}</div>
         <small style="display:block;color:var(--mute);margin-top:8px">Cancelling returns the items to stock and removes the order from revenue.</small></div>
       <div class="card" id="jtCard" aria-live="polite"></div>
-      <div class="card"><h2>Items</h2><div class="rows">${o.items.map(i => `<div class="rw"><span>${esc(i.name)}<small>${i.gift ? '<b>Free gift</b> · ' : ''}${i.code ? `Code ${esc(i.code)} · ` : ''}${esc(i.brand)} · ${i.qty} × ${fmt(i.price)}</small></span><b class="num nowrap">${fmt(i.qty * i.price)}</b></div>`).join('')}
+      <div class="card"><h2>Items</h2><div class="rows">${o.items.map(i => `<div class="rw"><span>${esc(i.name)}${i.variant ? ` <b>${esc(i.variant)}</b>` : ''}<small>${i.gift ? '<b>Free gift</b> · ' : ''}${i.code ? `Code ${esc(i.code)} · ` : ''}${esc(i.brand)} · ${i.qty} × ${fmt(i.price)}</small></span><b class="num nowrap">${fmt(i.qty * i.price)}</b></div>`).join('')}
         ${(o.offers || []).filter(x => x.discount).map(x => `<div class="rw"><span style="color:var(--mute)">Offer: ${esc(x.title)}</span><span class="num">−${fmt(x.discount)}</span></div>`).join('')}
         ${o.discount ? `<div class="rw"><span style="color:var(--mute)">Discount (${esc(o.discount_code)})</span><span class="num">−${fmt(o.discount)}</span></div>` : ''}
         <div class="rw"><span style="color:var(--mute)">Delivery${o.discount_code && !o.discount ? ` (${esc(o.discount_code)})` : ''}</span><span class="num">${o.shipping ? fmt(o.shipping) : 'Free'}</span></div>
@@ -955,7 +955,7 @@
     $('#sub').textContent = `${productsState.rows.length} product${productsState.rows.length === 1 ? '' : 's'}`;
     const list = $('#plist'); if (!list) return;
     list.innerHTML = rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Product</th><th class="hide-m">Category</th><th class="r">Price</th><th>Stock</th><th class="hide-m r">Sold</th><th class="hide-m">Status</th><th class="r">Actions</th></tr></thead><tbody>
-      ${rows.map(p => `<tr><td><div class="prod-t">${thumb(p)}<span><b>${esc(p.name)}</b><small style="color:var(--mute)">${p.code ? `Code ${esc(p.code)} · ` : ''}${esc(p.brand)}${p.featured ? ' · Featured' : ''}</small></span></div></td>
+      ${rows.map(p => `<tr><td><div class="prod-t">${thumb(p)}<span><b>${esc(p.name)}</b><small style="color:var(--mute)">${p.code ? `Code ${esc(p.code)} · ` : ''}${esc(p.brand)}${p.variants?.length ? ` · ${p.variants.length} variation${p.variants.length === 1 ? '' : 's'}` : ''}${p.featured ? ' · Featured' : ''}</small></span></div></td>
         <td class="hide-m hide-s">${esc(p.category)}</td><td class="r num nowrap">${fmt(p.price)}${p.compare_at ? `<small><s>${fmt(p.compare_at)}</s></small>` : ''}</td>
         <td>${p.stock <= 0 ? '<span class="st st-out">Sold out</span>' : p.stock <= 10 ? `<span class="st st-low">${p.stock} left</span>` : `<span class="num">${p.stock}</span>`}</td>
         <td class="hide-m hide-s r num">${p.sold.toLocaleString()}</td><td class="hide-m"><span class="st st-${p.active ? 'live' : 'hidden'}">${p.active ? 'Live' : 'Hidden'}</span></td>
@@ -1083,10 +1083,16 @@
           <div class="fld"><label for="f_category">Category</label><select class="in" id="f_category">${['Skincare', 'Makeup', 'Hair', 'Fragrance'].map(c => `<option ${v.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
         <div class="f3"><div class="fld"><label for="f_price">Price (EGP)</label><input class="in" id="f_price" type="number" min="1" step="1" inputmode="numeric" required value="${v.price}"></div>
           <div class="fld"><label for="f_compare">Original price</label><input class="in" id="f_compare" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" value="${v.compare_at ?? ''}"></div>
-          <div class="fld"><label for="f_stock">Stock</label><input class="in" id="f_stock" type="number" min="0" step="1" inputmode="numeric" required value="${v.stock}"></div></div>
+          <div class="fld" id="stockFld"><label for="f_stock">Stock</label><input class="in" id="f_stock" type="number" min="0" step="1" inputmode="numeric" required value="${v.stock}"></div></div>
         <div class="fld"><label for="f_tag">Label on card</label><select class="in" id="f_tag">${[['', 'None'], ['New', 'New'], ['Best seller', 'Best seller']].map(([k, l]) => `<option value="${k}" ${v.tag === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <label class="tg"><input type="checkbox" id="f_active" ${v.active ? 'checked' : ''}> Show in store</label>
         <label class="tg"><input type="checkbox" id="f_featured" ${v.featured ? 'checked' : ''}> Feature on the home page</label>
+      </div>
+      <div class="card"><h2>Options and variations</h2>
+        <p class="v-hint">For a product that comes in more than one size, colour, shade or scent. Name each option and type its choices separated by commas, then set the stock of each variation. Leave a price empty to use the product's price.</p>
+        <div id="optRows"></div>
+        <button type="button" class="btn ln" id="addOpt">${I.plus} Add an option</button>
+        <div id="varGrid"></div>
       </div>
       <div class="card"><h2>Image</h2><div class="pv-box"><div class="pv-img" id="pvImg"></div><div style="flex:1;min-width:0">
           <div class="fld"><span class="lb">Product photo</span><small>PNG, JPG or WebP, up to 5 MB. Without a photo, an illustration is used.</small><div class="up"><label class="btn ln" style="cursor:pointer">Upload<input type="file" id="f_file" accept="image/png,image/jpeg,image/webp" class="sr"></label><button type="button" class="btn ln" id="f_rm" ${v.image ? '' : 'hidden'}>Remove</button></div></div></div></div>
@@ -1115,6 +1121,57 @@
     bindTranslate($('.tr-btn', dr), () => [['f_name', 'f_name_ar'], ['f_desc', 'f_desc_ar'], ['f_how', 'f_how_ar']].map(([a, b]) => [$(`#${a}`, dr), $(`#${b}`, dr)]));
     preview();
     $('#f_rm', dr).onclick = () => { image = null; preview(); };
+
+    // Options and variations. Each option has a name and its choices; one variation per combination.
+    const hadVars = !!v.variants?.length;
+    const opts = (v.options || []).map((name, k) => ({ name, values: [...new Set((v.variants || []).map(x => x.opts[k]))].join(', ') }));
+    let vars = (v.variants || []).map(x => ({ ...x }));
+    const key = a => a.map(s => s.trim().toLowerCase()).join('|');
+    const choices = o => [...new Set(o.values.split(/[,،]/).map(s => s.trim()).filter(Boolean))];
+    const optNames = () => opts.filter(o => o.name.trim() && choices(o).length).map(o => o.name.trim());
+    const vstock = () => vars.filter(x => x.active).reduce((s, x) => s + (Number(x.stock) || 0), 0);
+    function rebuild() {
+      const live = opts.filter(o => o.name.trim() && choices(o).length);
+      if (!live.length) { vars = []; drawVars(); return; }
+      let combos = [[]];
+      for (const o of live) combos = combos.flatMap(c => choices(o).map(x => [...c, x]));
+      const old = new Map(vars.map(x => [key(x.opts), x]));
+      vars = combos.slice(0, 100).map(c => ({ ...(old.get(key(c)) || { code: '', price: '', compare_at: '', stock: 0, image: null, active: true }), opts: c }));
+      drawVars();
+    }
+    function drawOpts() {
+      $('#optRows', dr).innerHTML = opts.map((o, k) => `<div class="f2"><div class="fld"><label for="on${k}">Option ${k + 1}</label><input class="in" id="on${k}" data-on="${k}" maxlength="20" placeholder="${['Size', 'Colour', 'Scent'][k]}" value="${esc(o.name)}"></div>
+        <div class="fld"><label for="ov${k}">Choices</label><div style="display:flex;gap:8px"><input class="in" id="ov${k}" data-ov="${k}" placeholder="${['50 ml, 100 ml', 'Red, Nude, Pink', 'Rose, Oud'][k]}" value="${esc(o.values)}"><button type="button" class="btn ln" data-orm="${k}" aria-label="Remove option ${k + 1}">✕</button></div></div></div>`).join('');
+      $('#addOpt', dr).hidden = opts.length >= 3;
+      $$('[data-on]', dr).forEach(i => i.oninput = () => { opts[i.dataset.on].name = i.value; rebuild(); });
+      $$('[data-ov]', dr).forEach(i => i.onchange = () => { opts[i.dataset.ov].values = i.value; rebuild(); });
+      $$('[data-orm]', dr).forEach(b => b.onclick = () => { opts.splice(Number(b.dataset.orm), 1); drawOpts(); rebuild(); });
+    }
+    function drawVars() {
+      $('#stockFld', dr).hidden = vars.length > 0;
+      const base = val('f_price'), lbl = x => esc(x.opts.join(' / '));
+      $('#varGrid', dr).innerHTML = vars.length ? `<div class="tbl-wrap vgrid"><table><thead><tr><th>${esc(optNames().join(' / '))}</th><th>Stock</th><th>Price</th><th>Original price</th><th>Code</th><th>Photo</th><th>Show</th></tr></thead><tbody>
+        ${vars.map((x, k) => `<tr><td><b>${lbl(x)}</b></td>
+          <td><input class="in" data-vf="stock" data-k="${k}" type="number" min="0" step="1" inputmode="numeric" aria-label="Stock of ${lbl(x)}" value="${esc(x.stock ?? 0)}"></td>
+          <td><input class="in" data-vf="price" data-k="${k}" type="number" min="1" step="1" inputmode="numeric" placeholder="${esc(base)}" aria-label="Price of ${lbl(x)}" value="${esc(x.price ?? '')}"></td>
+          <td><input class="in" data-vf="compare_at" data-k="${k}" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" aria-label="Original price of ${lbl(x)}" value="${esc(x.compare_at ?? '')}"></td>
+          <td><input class="in" data-vf="code" data-k="${k}" maxlength="40" spellcheck="false" placeholder="Optional" aria-label="Code of ${lbl(x)}" value="${esc(x.code || '')}"></td>
+          <td><div class="vimg">${x.image ? `<img src="${esc(x.image)}" alt="" width="36" height="36"><button type="button" class="btn ln" data-vrm="${k}" aria-label="Remove photo of ${lbl(x)}">✕</button>` : `<label class="btn ln" style="cursor:pointer">Upload<input type="file" data-vup="${k}" accept="image/png,image/jpeg,image/webp" class="sr"></label>`}</div></td>
+          <td><input type="checkbox" data-vf="active" data-k="${k}" aria-label="Show ${lbl(x)} in store" ${x.active ? 'checked' : ''}></td></tr>`).join('')}
+        </tbody></table></div><p class="v-hint" id="vSum"></p>` : '';
+      const sum = () => { const s = $('#vSum', dr); if (s) s.textContent = `${vars.length} variation${vars.length === 1 ? '' : 's'} · ${vstock()} in stock in total`; };
+      sum();
+      $$('[data-vf]', dr).forEach(i => i.oninput = () => { vars[i.dataset.k][i.dataset.vf] = i.type === 'checkbox' ? i.checked : i.value; sum(); });
+      $$('[data-vrm]', dr).forEach(b => b.onclick = () => { vars[b.dataset.vrm].image = null; drawVars(); });
+      $$('[data-vup]', dr).forEach(i => i.onchange = e => {
+        const file = e.target.files[0]; if (!file) return;
+        db.upload(file).then(url => { vars[i.dataset.vup].image = url; drawVars(); }).catch(fail);
+      });
+    }
+    $('#addOpt', dr).onclick = () => { if (opts.length < 3) { opts.push({ name: '', values: '' }); drawOpts(); $(`#on${opts.length - 1}`, dr).focus(); } };
+    $('#f_price', dr).addEventListener('input', () => $$('[data-vf="price"]', dr).forEach(i => { i.placeholder = val('f_price'); }));
+    drawOpts(); drawVars();
+    let savedId = isNew ? null : p.id;
     $('#f_file', dr).onchange = e => {
       const file = e.target.files[0]; e.target.value = '';
       if (!file) return;
@@ -1127,12 +1184,19 @@
       const num = id => { const s = val(id).trim(); return s === '' ? NaN : Number(s); };
       const body = {
         code: val('f_code').trim() || null, name: val('f_name'), name_ar: val('f_name_ar').trim(), description_ar: val('f_desc_ar').trim(), how_to_ar: val('f_how_ar').trim(), brand: val('f_brand'), category: val('f_category'), price: num('f_price'),
-        compare_at: val('f_compare').trim() === '' ? null : num('f_compare'), stock: num('f_stock'), tag: val('f_tag'),
+        compare_at: val('f_compare').trim() === '' ? null : num('f_compare'), stock: vars.length ? vstock() : num('f_stock'), tag: val('f_tag'),
         active: $('#f_active', dr).checked, featured: $('#f_featured', dr).checked, art: val('f_art'), color: val('f_color'), image,
         description: val('f_desc'), how_to: val('f_how'), ingredients: val('f_ing'),
       };
       try {
-        await db.saveProduct(isNew ? null : p.id, body, isNew ? null : p.image);
+        const noChoices = opts.find(o => o.name.trim() && !choices(o).length);
+        if (noChoices) throw new Error(`Type the choices for ${noChoices.name.trim()}, separated by commas`);
+        if (opts.some(o => !o.name.trim() && choices(o).length)) throw new Error('Give each option a name, like Size or Colour');
+        savedId = await db.saveProduct(savedId, body, isNew ? null : p.image);
+        if (vars.length || hadVars) {
+          await db.saveVariants(savedId, vars.length ? optNames() : [], vars.map(x => ({ id: x.id, opts: x.opts, stock: String(x.stock ?? '').trim(), price: String(x.price ?? '').trim(),
+            compare_at: String(x.compare_at ?? '').trim(), code: (x.code || '').trim(), image: x.image || null, active: x.active !== false })));
+        }
         toast(isNew ? 'Product added' : 'Changes saved');
         closeDrawer();
         viewProducts($('#view'), viewToken);

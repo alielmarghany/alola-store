@@ -555,3 +555,15 @@ h1,h2,h3{text-wrap:balance}
 /* Product page as built for crawlers, shown until product.js draws the full page. */
 .pd-static{display:grid;gap:10px;max-width:640px}
 .pd-static img{width:300px;height:auto;border-radius:16px}
+/* product variations: picker on the product page, label in the cart */
+.vpick{display:grid;gap:14px;margin:18px 0 4px}
+.vp-l{font-size:14px;color:var(--mute);margin-bottom:8px}.vp-l b{color:var(--ink)}
+.vp-b{display:flex;flex-wrap:wrap;gap:8px}
+.vbtn{min-height:40px;min-width:48px;padding:8px 16px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--ink);font:500 14px var(--body);cursor:pointer;transition:border-color .2s,background .2s}
+.vbtn:hover{border-color:var(--ink)}
+.vbtn[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--card)}
+.vbtn.out{text-decoration:line-through;opacity:.55}
+.vbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ci-v{display:block;font-size:12px;font-weight:500;color:var(--ink);opacity:.8;margin-top:2px}
+.pr .from,.pp .from{font-size:.6em;font-weight:500;color:var(--mute);margin-inline-end:2px}
+a.add{display:inline-flex;align-items:center;text-decoration:none}

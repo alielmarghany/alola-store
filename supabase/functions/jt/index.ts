@@ -89,7 +89,7 @@ async function send(sb: Sb, id: number) {
     txlogisticId: ref, expressType: 'EZ', deliveryType: '04', payType: 'PP_PM', goodsType: 'ITN6',
     weight: String(Number(st.weight) || 0.5), totalQuantity: 1, operateType: 1,
     itemsValue: String(o.total), priceCurrency: 'EGP', remark: cut(o.notes, 200),
-    pickInfo: cut((o.items || []).map((i: { name: string; qty: number }) => `${i.name} *${i.qty}`).join('; '), 500),
+    pickInfo: cut((o.items || []).map((i: { name: string; qty: number; variant?: string }) => `${i.name}${i.variant ? ` (${i.variant})` : ''} *${i.qty}`).join('; '), 500),
     sender: { name: cut(s.name, 50), mobile: phone(s.phone), phone: phone(s.phone), countryCode: 'EGY', prov: s.prov, city: s.city, area: s.area, street: cut(s.street, 200) },
     receiver: { name: cut(o.customer_name, 50), mobile: phone(o.phone), phone: phone(o.phone), countryCode: 'EGY', prov: o.city, city: cut(area, 60), area: cut(area, 60), street: cut(o.address, 200), mailBox: cut(o.email, 150) },
   });
