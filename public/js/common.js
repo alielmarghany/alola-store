@@ -142,7 +142,12 @@ window.A = (function () {
     ? `<div class="rt"><span class="st" aria-hidden="true">${starStr(p.rating)}</span><span>${p.rating.toFixed(1)}<span class="cnt"> (${p.rating_count})</span></span><span class="sr">out of 5</span></div>`
     : '';
   const price = p => `${fmt(p.price)}${p.compare_at ? `<s>${fmt(p.compare_at)}</s>` : ''}`;
-  const url = p => `product.html?id=${p.id}`;
+  /** A product's own page, e.g. anua-niacinamide-serum-12.html. scripts/build-seo.mjs builds the same names. */
+  const slug = p => {
+    const n = p.name.toLowerCase().startsWith(p.brand.toLowerCase()) ? p.name : `${p.brand} ${p.name}`;
+    return `${n.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70).replace(/-+$/, '') || 'product'}-${p.id}`;
+  };
+  const url = p => `${slug(p)}.html`;
   function tagHtml(p) {
     if (p.stock <= 0) return '<span class="tag out">Sold out</span>';
     if (p.compare_at) return `<span class="tag sale">-${Math.round((1 - p.price / p.compare_at) * 100)}%</span>`;
@@ -381,5 +386,5 @@ window.A = (function () {
     requestAnimationFrame(f);
   }
 
-  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
+  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, offerLines, media, card, rating, price, url, slug, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
 })();

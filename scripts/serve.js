@@ -13,7 +13,9 @@ http.createServer((req, res) => {
   try { rel = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
   catch { res.writeHead(400); return res.end(); }
   if (rel.endsWith('/')) rel += 'index.html';
-  const file = path.resolve(ROOT, '.' + rel);
+  let file = path.resolve(ROOT, '.' + rel);
+  // Like the Hostinger rule: a product page not built yet opens product.html, which reads the id from the address.
+  if (!fs.existsSync(file) && /^\/[a-z0-9-]+-\d+\.html$/.test(rel)) file = path.join(ROOT, 'product.html');
   if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     return res.end('Not found');

@@ -1,3 +1,9 @@
 data/
 node_modules/
 .claude/
+
+# Built at deploy by scripts/build-seo.mjs
+public/*-[0-9]*.html
+public/sitemap.xml
+public/robots.txt
+public/assets/share/

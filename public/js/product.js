@@ -3,7 +3,8 @@
   const { $, $$, esc, card, media } = A;
   A.mountChrome('shop');
   const root = $('#pd');
-  const id = Number(new URLSearchParams(location.search).get('id'));
+  // Product pages are /<name>-<id>.html; the older product.html?id= links still work.
+  const id = Number(new URLSearchParams(location.search).get('id') || (location.pathname.match(/-(\d+)\.html$/) || [])[1]);
   const notFound = () => { root.innerHTML = `<div class="empty"><h3>Product not found</h3><p>It may have been removed from the store.</p><p style="margin-top:14px"><a class="btn dk" href="shop.html">Browse all products</a></p></div>`; };
 
   let products;
@@ -11,6 +12,8 @@
   const p = products.find(x => x.id === id);
   if (!p) return notFound();
   document.title = `${A.pname(p)} | ${T.ar ? 'العلا' : 'Alola'}`;
+  const canon = document.querySelector('link[rel=canonical]') || document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'canonical' }));
+  canon.href = `https://alola-store.com/${A.slug(p)}.html`;
   window.AlolaTrack?.send('product_view', { product_id: p.id });
   const description = A.loc(p, 'description'), howTo = A.loc(p, 'how_to');
 

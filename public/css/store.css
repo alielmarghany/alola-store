@@ -552,3 +552,6 @@ h1,h2,h3{text-wrap:balance}
 .ofr-list{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:10px 0 4px}
 .ofr.big{font-size:14px;padding:7px 14px;margin:0}
 .ofr.big svg{width:17px;height:17px}
+/* Product page as built for crawlers, shown until product.js draws the full page. */
+.pd-static{display:grid;gap:10px;max-width:640px}
+.pd-static img{width:300px;height:auto;border-radius:16px}

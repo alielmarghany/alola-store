@@ -12,7 +12,7 @@
   const say = (p, k) => (ar() && (p[k + '_ar'] || '').trim()) || p[k] || '';
 
   const file = location.pathname.split('/').pop() || 'index.html';
-  const page = { 'index.html': 'home', '': 'home', 'shop.html': 'shop', 'product.html': 'product', 'account.html': 'account' }[file];
+  const page = { 'index.html': 'home', '': 'home', 'shop.html': 'shop', 'product.html': 'product', 'account.html': 'account' }[file] || (/-\d+\.html$/.test(file) ? 'product' : undefined);
   const previewing = new URLSearchParams(location.search).get('popup') === 'preview';
   if (!page && !previewing) return;
 
