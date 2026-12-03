@@ -171,24 +171,12 @@ window.AdminDB = (function () {
     },
     customersExport: () => rpc('admin_customers_export'),
     subscribersExport: () => rpc('admin_subscribers_export'),
-    /** The J&T link: test, send, track, label or cancel. Returns { ok, message, ... }. */
-    jt: async (action, orderId) => {
-      const { data, error } = await sb.functions.invoke('jt', { body: { action, order_id: orderId } });
-      if (error) {
-        if (error.context?.status === 401) { onUnauthorized(); throw Object.assign(new Error('Please log in'), { handled: true }); }
-        const msg = await error.context?.json?.().then(j => j.message || j.error).catch(() => null);
-        throw new Error(msg || 'Couldn’t reach the J&T link');
-      }
-      return data;
-    },
     govPrices: async () => {
       const { data, error } = await sb.from('ship_govs').select('name, name_en, price').order('sort');
       check(error);
       return data;
     },
     setGovPrices: rows => rpc('admin_set_gov_prices', { p: rows }),
-    shipSettings: () => rpc('admin_ship_settings'),
-    setShipSettings: p => rpc('admin_set_ship_settings', { p }),
     orders: ({ q = '', status = '', page = 1 } = {}) => rpc('admin_list_orders', { p_q: q, p_status: status, p_page: page }),
     order: id => rpc('admin_get_order', { p_id: id }),
     setOrderStatus: (id, status) => rpc('admin_set_order_status', { p_id: id, p_status: status }),

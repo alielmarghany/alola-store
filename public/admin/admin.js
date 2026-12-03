@@ -793,47 +793,14 @@
     };
     $('#rcTest', dr).onclick = () => printReceipt(SAMPLE_ORDER);
   }
-  // Shipping with J&T: connection, pickup details and delivery prices per governorate. Owner only.
+  // Delivery prices per governorate. Owner only.
   async function openShipping() {
-    const dr = openDrawer(`<div class="dr-h"><h2>Shipping with J&amp;T</h2>${closeBtn}</div>
-      <div class="card"><h2>Connection</h2>
-        <p class="note">The J&amp;T keys are kept in Supabase, not in the website. This checks that J&amp;T accepts them.</p>
-        <button type="button" class="btn ln" id="jtTest" style="margin-top:10px">Test connection</button>
-        <div id="jtOut" style="margin-top:12px" aria-live="polite"></div></div>
-      <form class="card" id="jtFrom" novalidate><h2>Pickup details</h2>
-        <p class="note">Where J&amp;T collects your parcels. Printed on every shipping label as the sender.</p>
-        <div id="jtFromBody"><div class="skeleton" style="height:200px"></div></div></form>
+    const dr = openDrawer(`<div class="dr-h"><h2>Shipping</h2>${closeBtn}</div>
       <form class="card" id="jtPrices" novalidate><h2>Delivery prices</h2>
         <p class="note">What checkout charges for each governorate. Leave a box empty to use your standard delivery fee. Orders over the free delivery limit stay free.</p>
         <div id="jtPriceBody"><div class="skeleton" style="height:300px"></div></div></form>`);
-    const out = $('#jtOut', dr), testBtn = $('#jtTest', dr);
-    testBtn.onclick = async () => {
-      testBtn.disabled = true; out.innerHTML = '<div class="skeleton" style="height:40px"></div>';
-      try {
-        const r = await db.jt('test');
-        out.innerHTML = r.ok
-          ? `<p><b style="color:var(--olive)">Connected</b> to J&amp;T’s ${r.live ? '<b>live</b> server.' : '<b>test</b> server. Shipments are practice only until the live keys are added.'}</p>`
-          : `<p class="note" style="color:var(--rose)"><b>Not connected.</b> ${esc(r.message || '')}</p>`;
-      } catch (e) { out.innerHTML = `<p class="note" style="color:var(--rose)">${esc(e.message)}</p>`; }
-      finally { testBtn.disabled = false; }
-    };
-    let govs, st;
-    try { [govs, st] = await Promise.all([db.govPrices(), db.shipSettings()]); } catch (e) { return fail(e); }
-    const s = st.sender || {};
-    const inp = (id, label, v, extra = '') => `<div class="fld"><label for="${id}">${label}</label><input class="in" id="${id}" value="${esc(v ?? '')}" ${extra}></div>`;
-    $('#jtFromBody', dr).innerHTML = `${inp('sfName', 'Sender name', s.name || 'Alola', 'maxlength="50"')}${inp('sfPhone', 'Phone', s.phone, 'type="tel" maxlength="20"')}
-      <div class="fld"><label for="sfProv">Governorate</label><select class="in" id="sfProv"><option value="">Choose…</option>${govs.map(g => `<option value="${esc(g.name)}" ${g.name === s.prov ? 'selected' : ''}>${esc(g.name_en)} · ${esc(g.name)}</option>`).join('')}</select></div>
-      ${inp('sfCity', 'City', s.city, 'maxlength="50" placeholder="e.g. مدينة نصر"')}${inp('sfArea', 'Area', s.area, 'maxlength="50" placeholder="e.g. الحي السابع"')}
-      ${inp('sfStreet', 'Street address', s.street, 'maxlength="200"')}${inp('sfWeight', 'Parcel weight (kg)', st.weight ?? 0.5, 'inputmode="decimal" maxlength="5"')}
-      <button class="btn" id="sfSave">Save pickup details</button>`;
-    $('#jtFrom', dr).onsubmit = async e => {
-      e.preventDefault();
-      const v = id => $(id, dr).value.trim();
-      try {
-        await db.setShipSettings({ sender: { name: v('#sfName'), phone: v('#sfPhone'), prov: v('#sfProv'), city: v('#sfCity'), area: v('#sfArea'), street: v('#sfStreet') }, weight: v('#sfWeight') });
-        toast('Pickup details saved');
-      } catch (err) { fail(err); }
-    };
+    let govs;
+    try { govs = await db.govPrices(); } catch (e) { return fail(e); }
     const gid = g => 'gp-' + g.name_en.replace(/\W/g, '');
     $('#jtPriceBody', dr).innerHTML = `<div class="rows">${govs.map(g => `<div class="rw"><label for="${gid(g)}">${esc(g.name_en)} <small>${esc(g.name)}</small></label>
         <input class="in num" id="${gid(g)}" data-gov="${esc(g.name)}" inputmode="numeric" maxlength="6" style="width:110px" placeholder="Standard" value="${g.price ?? ''}"></div>`).join('')}</div>
@@ -857,7 +824,6 @@
     const dr = openDrawer(`<div class="dr-h"><div><h2>${o.number}</h2><div style="color:var(--mute)">${when(o.created_at)}</div></div><div style="display:flex;gap:8px"><button class="btn ln" id="oPrint">${I.print} Print receipt</button>${closeBtn}</div></div>
       <div class="card"><h2>Status</h2><div class="steps" id="steps" role="group" aria-label="Order status">${STATUSES.map(s => `<button data-s="${s}" class="${s === 'cancelled' ? 'can ' : ''}${o.status === s ? 'on' : ''}" aria-pressed="${o.status === s}">${cap(s)}</button>`).join('')}</div>
         <small style="display:block;color:var(--mute);margin-top:8px">Cancelling returns the items to stock and removes the order from revenue.</small></div>
-      <div class="card" id="jtCard" aria-live="polite"></div>
       <div class="card"><h2>Items</h2><div class="rows">${o.items.map(i => `<div class="rw"><span>${esc(i.name)}${i.variant ? ` <b>${esc(i.variant)}</b>` : ''}<small>${i.gift ? '<b>Free gift</b> · ' : ''}${i.code ? `Code ${esc(i.code)} · ` : ''}${esc(i.brand)} · ${i.qty} × ${fmt(i.price)}</small></span><b class="num nowrap">${fmt(i.qty * i.price)}</b></div>`).join('')}
         ${(o.offers || []).filter(x => x.discount).map(x => `<div class="rw"><span style="color:var(--mute)">Offer: ${esc(x.title)}</span><span class="num">−${fmt(x.discount)}</span></div>`).join('')}
         ${o.discount ? `<div class="rw"><span style="color:var(--mute)">Discount (${esc(o.discount_code)})</span><span class="num">−${fmt(o.discount)}</span></div>` : ''}
@@ -872,55 +838,6 @@
       if (current === 'orders') viewOrders($('#view'), viewToken);
       if (current === 'overview') viewOverview($('#view'), ++viewToken, true);
     };
-    // J&T: send the order, then track it, print its label or cancel the shipment.
-    const card = $('#jtCard', dr);
-    const jtCall = async (btn, action) => {
-      btn.disabled = true;
-      try {
-        const r = await db.jt(action, o.id);
-        if (!r.ok) { fail(new Error(r.message || 'J&T refused')); return null; }
-        return r;
-      } catch (e) { fail(e); return null; }
-      finally { btn.disabled = false; }
-    };
-    function drawShip() {
-      if (!o.ship_bill) {
-        card.innerHTML = `<h2>J&amp;T shipping</h2>${o.status === 'cancelled' ? '<p class="note">Cancelled orders can’t be sent.</p>'
-          : `<p class="note">Creates the J&amp;T shipment with ${fmt(o.total)} to collect on delivery, and marks the order shipped.</p><button type="button" class="btn" id="jtSend" style="margin-top:10px">${I.truck} Send to J&amp;T</button>`}`;
-        const b = $('#jtSend', card);
-        if (b) b.onclick = async () => {
-          const r = await jtCall(b, 'send'); if (!r) return;
-          Object.assign(o, r.order); showStatus(); drawShip(); afterChange();
-          toast(`${o.number} sent to J&T: ${esc(r.bill)}`);
-        };
-        return;
-      }
-      card.innerHTML = `<h2>J&amp;T shipping</h2><dl class="kv"><dt>Tracking number</dt><dd><b>${esc(o.ship_bill)}</b></dd>${o.ship_sorting && o.ship_sorting.replace(/[\s,]/g, '') ? `<dt>Sorting code</dt><dd>${esc(o.ship_sorting)}</dd>` : ''}<dt>Sent</dt><dd>${when(o.ship_sent_at)}</dd></dl>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ln" id="jtLabel">${I.print} Shipping label</button><button type="button" class="btn ln" id="jtTrack">Track</button><button type="button" class="btn ln" id="jtCancel">Cancel shipment</button></div>
-        <div id="jtSteps" style="margin-top:12px"></div>`;
-      $('#jtLabel', card).onclick = async e => {
-        const r = await jtCall(e.currentTarget, 'label'); if (!r) return;
-        const bytes = Uint8Array.from(atob(r.pdf), c => c.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        if (!window.open(url, '_blank')) { const a = document.createElement('a'); a.href = url; a.download = `${o.number}-label.pdf`; a.click(); }
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      };
-      $('#jtTrack', card).onclick = async e => {
-        const box = $('#jtSteps', card);
-        const r = await jtCall(e.currentTarget, 'track'); if (!r) return;
-        box.innerHTML = r.steps.length
-          ? `<div class="rows">${r.steps.map(x => `<div class="rw"><span>${esc(x.type || '')}<small>${esc(x.desc || '')}</small></span><span class="nowrap" style="color:var(--mute)">${esc(x.time || '')}</span></div>`).join('')}</div>`
-          : '<p class="note">No tracking updates yet. J&amp;T adds them once the parcel is picked up.</p>';
-      };
-      $('#jtCancel', card).onclick = async e => {
-        const btn = e.currentTarget; // currentTarget is gone once the dialog has been awaited
-        if (!(await confirmDialog(`Cancel the J&T shipment for ${o.number}?`, 'J&T won’t collect this parcel. The order goes back to confirmed, and you can send it again later.', 'Cancel shipment'))) return;
-        const r = await jtCall(btn, 'cancel'); if (!r) return;
-        Object.assign(o, r.order); showStatus(); drawShip(); afterChange();
-        toast(`J&T shipment for ${o.number} cancelled`);
-      };
-    }
-    drawShip();
     $('#steps', dr).onclick = async e => {
       const b = e.target.closest('[data-s]'); if (!b || b.dataset.s === o.status) return;
       const s = b.dataset.s;
@@ -928,7 +845,7 @@
       try {
         const u = await db.setOrderStatus(o.id, s);
         o.status = u.status;
-        showStatus(); drawShip();
+        showStatus();
         toast(`${o.number} marked ${s}`);
         afterChange();
       } catch (err) { fail(err); }
