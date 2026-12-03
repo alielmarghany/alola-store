@@ -300,7 +300,7 @@ window.A = (function () {
     <header class="nav" id="navbar"><div id="bar"></div>
       <a class="logo" href="./" aria-label="Alola home"><img src="assets/logo.png" alt="Alola" width="128" height="46"></a>
       <nav class="links" id="links" aria-label="Main"><span class="ind" id="ind"></span>
-        <a href="shop.html"${active === 'shop' ? ' class="cur"' : ''}>All products</a><a href="${home}#featured">Featured</a><a href="${home}#brands">Brands</a><a href="${home}#why">Why Alola</a><a href="${home}#reviews">Reviews</a></nav>
+        <a href="shop.html"${active === 'shop' ? ' class="cur"' : ''}>All products</a><a href="${home}#featured">Featured</a><a href="${home}#brands">Brands</a><a href="${home}#why">Why Alola</a><a href="#contact">Contact</a></nav>
       <div class="nav-r">
         <a class="icon-btn" href="shop.html?focus=1" aria-label="Search products">${ICON.search}</a>
         <button class="icon-btn lang-btn" id="langBtn" lang="${T.ar ? 'en' : 'ar'}" aria-label="${T.ar ? 'Switch to English' : 'التبديل إلى العربية'}">${T.ar ? 'English' : 'العربية'}</button>
@@ -314,9 +314,10 @@ window.A = (function () {
     tail.innerHTML = `<footer class="ft"><div class="ft-g">
         <div><img src="assets/logo.png" alt="Alola" width="122" height="44"><p>Skincare, makeup, hair and fragrance from brands you trust, delivered across Egypt.</p></div>
         <div><h4>Shop</h4><a href="shop.html">All products</a><a href="shop.html?category=Skincare">Skincare</a><a href="shop.html?category=Makeup">Makeup</a><a href="shop.html?category=Hair">Hair</a><a href="shop.html?category=Fragrance">Fragrance</a></div>
-        <div><h4>Store</h4><a href="account.html">My account</a><a href="./#why">Why Alola</a><a href="./#brands">Brands</a><a href="./#reviews">Reviews</a></div>
-        <div><h4>Staff</h4><a href="admin/">Admin dashboard</a></div>
-      </div><div class="ft-b"><span>© ${new Date().getFullYear()} Alola Cosmetics</span><span>Prices include VAT · Cash on delivery · Delivery within Egypt only</span><button class="lang-link" id="langFoot" lang="${T.ar ? 'en' : 'ar'}">${T.ar ? 'English' : 'العربية'}</button></div></footer>
+        <div><h4>Help</h4><a href="returns.html">Returns & exchanges</a><a href="privacy.html">Privacy policy</a><a href="account.html">My account</a><a href="./#why">Why Alola</a><a href="./#brands">Brands</a></div>
+        <div id="contact"><h4>Contact us</h4><a href="tel:+201040599592" dir="ltr" translate="no">010 4059 9592</a><a href="https://www.instagram.com/al.olastore/" target="_blank" rel="noopener">Instagram</a><a href="https://www.facebook.com/share/SR6L1EzYvHwFtbNG/" target="_blank" rel="noopener">Facebook</a><a href="https://www.tiktok.com/@al.ola_store" target="_blank" rel="noopener">TikTok</a>
+          <a href="https://www.google.com/maps?q=31.028670,31.364985" target="_blank" rel="noopener">Taqsim Khattab branch, Mansoura</a><a href="https://www.google.com/maps?q=31.035461,31.366884" target="_blank" rel="noopener">El Teraa branch, Mansoura</a></div>
+      </div><div class="ft-b"><span>© ${new Date().getFullYear()} Alola Cosmetics · <a href="admin/">Staff login</a></span><span>Prices include VAT · Cash on delivery · Delivery within Egypt only</span><button class="lang-link" id="langFoot" lang="${T.ar ? 'en' : 'ar'}">${T.ar ? 'English' : 'العربية'}</button></div></footer>
       <div class="ov" id="overlay"></div>
       <aside class="dr" id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle"><div class="dh"><h3 id="cartTitle">Your cart</h3><button class="icon-btn" id="cartClose" aria-label="Close cart">${ICON.close}</button></div>
         <div class="ship" id="shipBar" hidden><span id="shipMsg"></span><i><u id="shipFill" style="width:0"></u></i></div>

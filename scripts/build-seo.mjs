@@ -106,7 +106,7 @@ for (const p of products) {
 }
 
 const today = new Date().toISOString().slice(0, 10);
-const urls = [`${SITE}/`, `${SITE}/shop.html`, ...products.map(p => `${SITE}/${slug(p)}.html`)];
+const urls = [`${SITE}/`, `${SITE}/shop.html`, `${SITE}/returns.html`, `${SITE}/privacy.html`, ...products.map(p => `${SITE}/${slug(p)}.html`)];
 fs.writeFileSync(path.join(ROOT, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`
   + urls.map(u => `  <url><loc>${u}</loc><lastmod>${today}</lastmod></url>`).join('\n') + `\n</urlset>\n`);
