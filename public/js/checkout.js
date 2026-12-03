@@ -76,7 +76,7 @@
         </div>
         <div class="panel"><h2>Payment</h2><div class="payopt">${A.ICON.cash}<div><b>Cash on delivery</b><small>Pay the courier when your order arrives.</small></div></div></div>
       </div>
-      <aside class="panel sum"><h2>Your order</h2><div id="summary"></div><div id="codeBox"></div><button class="btn ro" id="placeBtn" style="width:100%">Place order</button></aside>
+      <aside class="panel sum"><h2>Your order</h2><div id="summary"></div><div id="codeBox"></div><button class="btn ro" id="placeBtn" style="width:100%">Place order</button><p class="ret-note">Makeup, skincare and personal care products can’t be returned. Other products can be returned within 7 days if sealed and unopened. <a href="returns.html" target="_blank" rel="noopener">Returns policy</a></p></aside>
     </form>`;
   function renderCode(message = '') {
     const box = $('#codeBox'); if (!box) return;

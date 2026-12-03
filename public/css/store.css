@@ -576,3 +576,4 @@ html[lang=ar] .legal .lg-en,html:not([lang=ar]) .legal .lg-ar{display:none}
 .legal a{color:var(--olive);font-weight:600;text-decoration:underline}
 .legal .page-h p{color:var(--mute)}
 .ft-b a{text-decoration:underline}
+.ret-note{font-size:12.5px;color:var(--mute);line-height:1.55;margin-top:12px;text-align:center}.ret-note a{color:var(--olive);font-weight:600;text-decoration:underline}
