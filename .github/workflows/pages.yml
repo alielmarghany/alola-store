@@ -45,3 +45,27 @@ jobs:
           path: public
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Hostinger pulls the "hostinger" branch into public_html (hPanel > Advanced > Git,
+  # with its auto-deploy webhook added to this repo). The branch holds only the site files.
+  hostinger:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp files with this version so browsers fetch the new code
+        run: |
+          find public -name '*.html' -exec sed -i -E 's#(src|href)="((\.\./)?[A-Za-z0-9_/.-]+\.(js|css))"#\1="\2?v=${{ github.sha }}"#g' {} +
+          grep -q 'js/common.js?v=${{ github.sha }}"' public/index.html
+          ! grep -rlE '(src|href)="\?v=|="\?v=' public --include='*.html'
+      - name: Publish the site files to the hostinger branch
+        run: |
+          cd public
+          git init -q -b hostinger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site from ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" hostinger
