@@ -1,6 +1,6 @@
 # Alola store
 
-**Live site:** https://alielmarghany.github.io/alola-store/
+**Live site:** https://alola-store.com (Hostinger, deployed from the `hostinger` branch). The old GitHub Pages address forwards there.
 
 A cosmetics store and admin dashboard. The site is static files hosted on **GitHub Pages**. Data, admin login, photo storage and live order notifications run on **Supabase**.
 

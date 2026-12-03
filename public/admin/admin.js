@@ -726,7 +726,7 @@
     const date = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
     const row = (en, ar, v, cls = '') => `<tr class="${cls}"><td>${en} <span class="ar">${ar}</span></td><td class="r">${v}</td></tr>`;
     return `<div class="rc rc-${printSet.paper}">
-      <div class="rc-h"><img src="../assets/logo.png" alt="Alola"><div class="ar rc-ar">العلا</div><div>alielmarghany.github.io/alola-store</div></div>
+      <div class="rc-h"><img src="../assets/logo.png" alt="Alola"><div class="ar rc-ar">العلا</div><div>alola-store.com</div></div>
       <div class="rc-no"><b>${esc(o.number)}</b><span>${date}</span></div>
       <div class="rc-sec"><div class="rc-lb">Client <span class="ar">العميل</span></div>
         <b>${esc(o.customer_name)}</b><div>${esc(o.phone)}</div><div>${esc(o.area ? `${o.area}, ${o.city}` : o.city)}</div><div>${esc(o.address)}</div>
