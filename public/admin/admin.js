@@ -497,7 +497,7 @@
         <div class="card" id="utm"><h2>Ad link builder</h2><p class="note">Use these links in your ads and posts so every visit and order is credited to the right ad.</p>
           <div class="f2"><div class="fld"><label for="u_page">Page</label><select class="in" id="u_page">
               <option value="">Home page</option><option value="shop.html">All products</option>
-              ${['Skincare', 'Hair', 'Makeup', 'Fragrance'].map(x => `<option value="shop.html?category=${x}">Category: ${x}</option>`).join('')}
+              ${['Skincare', 'Hair', 'Makeup', 'Fragrance', 'Baby care', 'Accessories'].map(x => `<option value="shop.html?category=${encodeURIComponent(x)}">Category: ${x}</option>`).join('')}
               ${[...new Set(a.products.map(x => x.brand).concat(productsState.rows.map(x => x.brand)))].sort().map(b => `<option value="shop.html?brand=${encodeURIComponent(b)}">Brand: ${esc(b)}</option>`).join('')}
               <option value="custom">Another page (paste its link)…</option></select></div>
             <div class="fld"><label for="u_src">Where the ad runs</label><select class="in" id="u_src">${[['facebook', 'Facebook'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['google', 'Google'], ['snapchat', 'Snapchat'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['influencer', 'Influencer']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div></div>
@@ -997,7 +997,7 @@
         <div class="fld"><label for="f_code">Product code</label><input class="in" id="f_code" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Optional" value="${esc(v.code || '')}"><small>Your own code for this product. Each product needs a different one.</small></div>
         <div class="fld"><label for="f_name_ar">Name in Arabic</label><input class="in" id="f_name_ar" dir="rtl" maxlength="120" value="${esc(v.name_ar)}"></div>
         <div class="f2"><div class="fld"><label for="f_brand">Brand</label><input class="in" id="f_brand" required maxlength="60" list="brandList" value="${esc(v.brand)}"><datalist id="brandList">${brands.map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
-          <div class="fld"><label for="f_category">Category</label><select class="in" id="f_category">${['Skincare', 'Makeup', 'Hair', 'Fragrance'].map(c => `<option ${v.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+          <div class="fld"><label for="f_category">Category</label><select class="in" id="f_category">${['Skincare', 'Makeup', 'Hair', 'Fragrance', 'Baby care', 'Accessories'].map(c => `<option ${v.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
         <div class="f3"><div class="fld"><label for="f_price">Price (EGP)</label><input class="in" id="f_price" type="number" min="1" step="1" inputmode="numeric" required value="${v.price}"></div>
           <div class="fld"><label for="f_compare">Original price</label><input class="in" id="f_compare" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" value="${v.compare_at ?? ''}"></div>
           <div class="fld" id="stockFld"><label for="f_stock">Stock</label><input class="in" id="f_stock" type="number" min="0" step="1" inputmode="numeric" required value="${v.stock}"></div></div>
@@ -1015,6 +1015,11 @@
           <div class="fld"><span class="lb">Product photo</span><small>PNG, JPG or WebP, up to 5 MB. Without a photo, an illustration is used.</small><div class="up"><label class="btn ln" style="cursor:pointer">Upload<input type="file" id="f_file" accept="image/png,image/jpeg,image/webp" class="sr"></label><button type="button" class="btn ln" id="f_rm" ${v.image ? '' : 'hidden'}>Remove</button></div></div></div></div>
         <div class="f2" id="artFields"><div class="fld"><label for="f_art">Illustration shape</label><select class="in" id="f_art">${ARTS.map(([k, l]) => `<option value="${k}" ${v.art === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div class="fld"><label for="f_color">Illustration colour</label><select class="in" id="f_color">${ACOLORS.map(c => `<option value="${c}" ${v.color === c ? 'selected' : ''}>${cap(c)}</option>`).join('')}</select></div></div>
+      </div>
+      <div class="card"><h2>More photos</h2>
+        <p class="v-hint">Extra pictures shown under the main photo on the product page, up to 8. ★ makes a photo the main one.</p>
+        <div class="gal" id="galRows"></div>
+        <div class="up" id="addMore"><label class="btn ln" style="cursor:pointer">${I.plus} Add photos<input type="file" id="f_more" accept="image/png,image/jpeg,image/webp" multiple class="sr"></label><small>PNG, JPG or WebP, up to 5 MB each. You can pick several at once.</small></div>
       </div>
       <div class="card"><h2>Description</h2>
         <div class="fld"><label for="f_desc">Description</label><textarea class="in" id="f_desc" maxlength="4000">${esc(v.description)}</textarea></div>
@@ -1038,6 +1043,27 @@
     bindTranslate($('.tr-btn', dr), () => [['f_name', 'f_name_ar'], ['f_desc', 'f_desc_ar'], ['f_how', 'f_how_ar']].map(([a, b]) => [$(`#${a}`, dr), $(`#${b}`, dr)]));
     preview();
     $('#f_rm', dr).onclick = () => { image = null; preview(); };
+
+    // More photos, shown under the main one on the product page.
+    let more = [...(v.images || [])];
+    function drawMore() {
+      $('#galRows', dr).innerHTML = more.length ? more.map((u, k) => `<div class="gal-i"><img src="${esc(u)}" alt="" width="96" height="96">
+        <div class="gal-b"><button type="button" class="btn ln" data-gmain="${k}" title="Make this the main photo" aria-label="Make photo ${k + 1} the main photo">★</button>
+          <button type="button" class="btn ln" data-gl="${k}" aria-label="Move photo ${k + 1} earlier" ${k ? '' : 'disabled'}>‹</button>
+          <button type="button" class="btn ln" data-gr="${k}" aria-label="Move photo ${k + 1} later" ${k < more.length - 1 ? '' : 'disabled'}>›</button>
+          <button type="button" class="btn ln" data-gx="${k}" aria-label="Remove photo ${k + 1}">✕</button></div></div>`).join('') : '<p class="note">No extra photos yet.</p>';
+      $('#addMore', dr).hidden = more.length >= 8;
+      $$('[data-gx]', dr).forEach(b => b.onclick = () => { more.splice(Number(b.dataset.gx), 1); drawMore(); });
+      $$('[data-gl]', dr).forEach(b => b.onclick = () => { const k = Number(b.dataset.gl); [more[k - 1], more[k]] = [more[k], more[k - 1]]; drawMore(); });
+      $$('[data-gr]', dr).forEach(b => b.onclick = () => { const k = Number(b.dataset.gr); [more[k + 1], more[k]] = [more[k], more[k + 1]]; drawMore(); });
+      $$('[data-gmain]', dr).forEach(b => b.onclick = () => { const k = Number(b.dataset.gmain), old = image; image = more[k]; if (old) more[k] = old; else more.splice(k, 1); preview(); drawMore(); });
+    }
+    $('#f_more', dr).onchange = async e => {
+      const files = [...e.target.files].slice(0, 8 - more.length); e.target.value = '';
+      for (const f of files) { try { more.push(await db.upload(f)); } catch (ex) { fail(ex); break; } }
+      drawMore();
+    };
+    drawMore();
 
     // Options and variations. Each option has a name and its choices; one variation per combination.
     const hadVars = !!v.variants?.length;
@@ -1102,14 +1128,14 @@
       const body = {
         code: val('f_code').trim() || null, name: val('f_name'), name_ar: val('f_name_ar').trim(), description_ar: val('f_desc_ar').trim(), how_to_ar: val('f_how_ar').trim(), brand: val('f_brand'), category: val('f_category'), price: num('f_price'),
         compare_at: val('f_compare').trim() === '' ? null : num('f_compare'), stock: vars.length ? vstock() : num('f_stock'), tag: val('f_tag'),
-        active: $('#f_active', dr).checked, featured: $('#f_featured', dr).checked, art: val('f_art'), color: val('f_color'), image,
+        active: $('#f_active', dr).checked, featured: $('#f_featured', dr).checked, art: val('f_art'), color: val('f_color'), image, images: more,
         description: val('f_desc'), how_to: val('f_how'), ingredients: val('f_ing'),
       };
       try {
         const noChoices = opts.find(o => o.name.trim() && !choices(o).length);
         if (noChoices) throw new Error(`Type the choices for ${noChoices.name.trim()}, separated by commas`);
         if (opts.some(o => !o.name.trim() && choices(o).length)) throw new Error('Give each option a name, like Size or Colour');
-        savedId = await db.saveProduct(savedId, body, isNew ? null : p.image);
+        savedId = await db.saveProduct(savedId, body, isNew ? null : p.image, isNew ? [] : (p.images || []));
         if (vars.length || hadVars) {
           await db.saveVariants(savedId, vars.length ? optNames() : [], vars.map(x => ({ id: x.id, opts: x.opts, stock: String(x.stock ?? '').trim(), price: String(x.price ?? '').trim(),
             compare_at: String(x.compare_at ?? '').trim(), code: (x.code || '').trim(), image: x.image || null, active: x.active !== false })));
@@ -1238,7 +1264,7 @@
     ['spend', 'Spend and save', 'Spend 1,500 EGP, get 10% or 150 EGP off.'],
     ['gift', 'Free gift', 'Buy any 2, get a chosen product free.'],
   ];
-  const CATEGORIES = ['Skincare', 'Makeup', 'Hair', 'Fragrance'];
+  const CATEGORIES = ['Skincare', 'Makeup', 'Hair', 'Fragrance', 'Baby care', 'Accessories'];
   const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   /** The customer-facing title the form suggests from its settings. */
   function offerTitle(o, products = []) {
@@ -1475,9 +1501,12 @@
   async function viewHome(el, token) {
     el.innerHTML = '<div class="skeleton" style="height:420px"></div>';
     let saved;
-    try { saved = await db.hero(); } catch (e) { return fail(e); }
+    let promoSaved = null, freeSaved = { over: 1000, on: true };
+    try { saved = await db.hero(); promoSaved = await db.promo(); freeSaved = await db.freeShipping(); } catch (e) { return fail(e); }
     if (token !== viewToken) return;
     const data = JSON.parse(JSON.stringify(saved || AlolaHero.DEFAULT));
+    const PROMO_DEFAULT = { enabled: true, text: 'Free delivery on orders over {free} · Cash on delivery across Egypt', text_ar: 'توصيل مجاني للطلبات فوق {free} · الدفع عند الاستلام في كل مصر' };
+    const promo = { ...PROMO_DEFAULT, ...(promoSaved || {}) };
     const v = (box, k) => data[box]?.[k] ?? '';
     const textPair = (box, [k, label, max, ph, area]) => {
       const tag = (lang, id, val, dir) => area
@@ -1504,6 +1533,7 @@
         <button class="btn ln" id="hReset">Reset to original</button><button class="btn ln" id="hPreview">Preview</button><button class="btn" id="hSave">Save changes</button></div>
       <div class="form-err" id="hErr" role="alert" hidden></div>
       ${HERO_BOXES.map(([box, title, help, texts]) => `<div class="card" style="margin-bottom:14px"><h2>${title}</h2><p class="note" style="margin:-6px 0 12px">${help}</p>
+        ${box === 'main' ? '' : `<label class="tg" style="margin:0 0 12px"><input type="checkbox" id="h_${box}_show" ${data[box]?.hidden ? '' : 'checked'}> Show this box. Untick to remove it from the home page; the other boxes then grow to fill the space.</label>`}
         <div class="radios kind" role="radiogroup" aria-label="What this box shows">
           <label class="tg"><input type="radio" name="h_${box}_kind" value="text" ${v(box, 'mode') !== 'banner' ? 'checked' : ''}> Text and drawing</label>
           <label class="tg"><input type="radio" name="h_${box}_kind" value="banner" ${v(box, 'mode') === 'banner' ? 'checked' : ''}> Banner pictures (ads)</label></div>
@@ -1518,6 +1548,15 @@
           <div class="sl-list" id="h_${box}_slides"></div>
           <label class="btn ln" style="cursor:pointer;margin-top:4px">${I.plus} Add banner<input type="file" id="h_${box}_add" accept="image/png,image/jpeg,image/webp" class="sr"></label>
         </div></div>`).join('')}
+      <div class="card" id="hShip" style="margin-bottom:14px"><h2>Free delivery</h2>
+        <p class="note" style="margin:-6px 0 12px">Orders at or above the amount get free delivery at checkout. Untick the box to stop offering free delivery: every order then pays the normal delivery fee, and the cart bar and top bar stop mentioning it. The amount is kept for when you switch it back on.</p>
+        <label class="tg" style="margin:0 0 12px"><input type="checkbox" id="h_free_on" ${freeSaved.on ? 'checked' : ''}> Offer free delivery</label>
+        <div class="fld" style="max-width:260px"><label for="h_free">Free delivery over (EGP)</label><input class="in" id="h_free" type="number" min="0" max="1000000" step="1" inputmode="numeric" value="${esc(freeSaved.over)}"></div></div>
+      <div class="card" id="hPromo" style="margin-bottom:14px"><h2>Top bar</h2>
+        <p class="note" style="margin:-6px 0 12px">The thin dark bar above the menu on every page. Change the wording here. Write {free} where the free delivery amount should appear, and it follows the amount above. Leave a box empty to use the standard text.</p>
+        <label class="tg" style="margin:0 0 12px"><input type="checkbox" id="h_promo_on" ${promo.enabled ? 'checked' : ''}> Show the top bar</label>
+        <div class="f2"><div class="fld"><label for="h_promo_text">Text</label><input class="in" id="h_promo_text" maxlength="140" autocomplete="off" value="${esc(promo.text)}"></div>
+        <div class="fld"><label for="h_promo_text_ar">Text (Arabic)</label><input class="in" id="h_promo_text_ar" maxlength="140" dir="rtl" autocomplete="off" value="${esc(promo.text_ar)}"></div></div></div>
       <div class="card" id="hLogos"><h2>Brand logos</h2>
         <p class="note" style="margin:-6px 0 12px">Shown in the home page’s “Shop by brand” section, under each category the brand sells in. A logo is saved as soon as you upload it. A PNG with a transparent or white background looks best. Brands without a logo show their name.</p>
         <div class="logo-admin" id="hLogoList"><div class="skeleton" style="height:120px"></div></div></div>`;
@@ -1631,12 +1670,20 @@
         box.image_mode = $(`input[name="h_${b}_mode"]:checked`, el).value;
         box.bg = $(`#h_${b}_bgon`, el).checked ? $(`#h_${b}_bg`, el).value.toLowerCase() : '';
         box.mode = $(`input[name="h_${b}_kind"]:checked`, el).value;
+        box.hidden = b !== 'main' && !$(`#h_${b}_show`, el).checked;
         box.slides = slides[b].map(s => ({ image: s.image, image_ar: s.image_ar || '', link: (s.link || '').trim(), alt: (s.alt || '').trim() }));
         if (box.slides.some(s => s.link && !AlolaHero.safeLink(s.link))) throw new Error('Banner links must start with https:// or be a page of this store, like shop.html');
+        if (box.hidden && box.mode === 'banner' && !box.slides.length) box.mode = 'text'; // a removed box needs no banner
         if (box.mode === 'banner' && !box.slides.length) throw new Error(`Add at least one banner picture to the ${HERO_BOXES.find(x => x[0] === b)[1].toLowerCase()}, or switch it back to text.`);
       }
       return out;
     }
+    const collectFree = () => {
+      const on = $('#h_free_on', el).checked, n = Number($('#h_free', el).value);
+      if (on && (!Number.isInteger(n) || n < 0 || n > 1000000)) throw new Error('Free delivery amount must be a whole number of EGP, like 1000');
+      return [Number.isInteger(n) && n >= 0 && n <= 1000000 ? n : freeSaved.over, on];
+    };
+    const collectPromo = () => ({ enabled: $('#h_promo_on', el).checked, text: val('h_promo_text'), text_ar: val('h_promo_text_ar') });
     const showErr = m => { const e = $('#hErr', el); e.textContent = m; e.hidden = !m; if (m) e.scrollIntoView({ block: 'center' }); };
     $('#hPreview', el).onclick = () => {
       try { localStorage.setItem('alola_hero_preview', JSON.stringify(collect())); showErr(''); window.open('../?hero=preview', '_blank', 'noopener'); }
@@ -1644,13 +1691,13 @@
     };
     $('#hSave', el).onclick = async e => {
       const btn = e.currentTarget; btn.disabled = true;
-      try { await db.setHero(collect()); page.dirty = false; showErr(''); toast('Home page updated. Visitors see it on their next visit.'); $('#sub').textContent = 'Showing your saved boxes'; }
+      try { await db.setHero(collect()); await db.setPromo(collectPromo()); await db.setFreeShipping(...collectFree()); page.dirty = false; showErr(''); toast('Home page updated. Visitors see it on their next visit.'); $('#sub').textContent = 'Showing your saved boxes'; }
       catch (ex) { if (!ex.handled) showErr(ex.message); }
       btn.disabled = false;
     };
     $('#hReset', el).onclick = async () => {
       if (!(await confirmDialog('Go back to the original boxes?', 'The home page shows the built-in boxes again (“Glow loud.”, 3–4 days, COD). Your saved boxes are removed.', 'Reset', 'Keep mine'))) return;
-      try { await db.setHero(null); page.dirty = false; toast('Home page reset to the original'); viewHome(el, ++viewToken); } catch (e) { fail(e); }
+      try { await db.setHero(null); await db.setPromo(null); page.dirty = false; toast('Home page reset to the original'); viewHome(el, ++viewToken); } catch (e) { fail(e); }
     };
   }
 

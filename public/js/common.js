@@ -61,7 +61,7 @@ window.A = (function () {
   }
   const offerLines = q => q.offers.filter(o => o.discount).map(o => `<div class="tot disc"><span>${esc(loc(o, 'title'))}</span><span>−${fmt(o.discount)}</span></div>`).join('')
     + q.gifts.map(g => `<div class="tot disc"><span>${T.t('Free gift')}: ${esc(loc(g, 'name'))}</span><span>${T.t('Free')}</span></div>`).join('');
-  const config = () => (configP ||= rest('store_settings?select=*').then(r => ({ shippingFee: r[0].shipping_fee, freeShippingOver: r[0].free_shipping_over, hero: r[0].hero || null })));
+  const config = () => (configP ||= rest('store_settings?select=*').then(r => ({ shippingFee: r[0].shipping_fee, freeShippingOver: r[0].free_shipping_on === false ? Infinity : r[0].free_shipping_over, freeShippingOn: r[0].free_shipping_on !== false, hero: r[0].hero || null, promo: r[0].promo || null })));
   const subscribe = (email, popup = null) => rpc('subscribe', { p_email: email, p_popup: popup });
   const brandLogos = () => rest('brand_logos?select=brand,logo').catch(() => []); // without logos, brand names are shown instead
 
@@ -248,7 +248,7 @@ window.A = (function () {
     $('#cartShip').textContent = t.shipping === null ? 'At checkout' : t.shipping ? fmt(t.shipping) : 'Free';
     $('#cartTotal').textContent = fmt(t.total);
     const left = cfg.freeShippingOver - t.net;
-    $('#shipBar').hidden = !lines.length;
+    $('#shipBar').hidden = !lines.length || !isFinite(cfg.freeShippingOver);
     $('#shipMsg').textContent = left > 0 ? `Add ${fmt(left)} more for free delivery` : 'You’ve unlocked free delivery';
     $('#shipFill').style.width = Math.min(100, (t.net / cfg.freeShippingOver) * 100) + '%';
     document.dispatchEvent(new CustomEvent('alola:cart'));
@@ -296,13 +296,13 @@ window.A = (function () {
     const head = document.createElement('div');
     const main = $('main');
     if (main) { main.id ||= 'main'; main.tabIndex = -1; }
-    head.innerHTML = `<a class="skip" href="#${main ? main.id : 'main'}">Skip to content</a><div class="promo">Free delivery on orders over <b>1,000&nbsp;EGP</b> · Cash on delivery across Egypt</div>
+    head.innerHTML = `<a class="skip" href="#${main ? main.id : 'main'}">Skip to content</a><div class="promo" id="promo">Free delivery on orders over <b>1,000&nbsp;EGP</b> · Cash on delivery across Egypt</div>
     <header class="nav" id="navbar"><div id="bar"></div>
       <a class="logo" href="./" aria-label="Alola home"><img src="assets/logo.png" alt="Alola" width="128" height="46"></a>
       <nav class="links" id="links" aria-label="Main"><span class="ind" id="ind"></span>
         <a href="shop.html"${active === 'shop' ? ' class="cur"' : ''}>All products</a><a href="${home}#featured">Featured</a><a href="${home}#brands">Brands</a><a href="${home}#why">Why Alola</a><a href="#contact">Contact</a></nav>
       <div class="nav-r">
-        <a class="icon-btn" href="shop.html?focus=1" aria-label="Search products">${ICON.search}</a>
+        <button class="icon-btn" id="searchBtn" type="button" aria-label="Search products" aria-haspopup="dialog">${ICON.search}</button>
         <button class="icon-btn lang-btn" id="langBtn" lang="${T.ar ? 'en' : 'ar'}" aria-label="${T.ar ? 'Switch to English' : 'التبديل إلى العربية'}">${T.ar ? 'English' : 'العربية'}</button>
         <a class="icon-btn" href="account.html" aria-label="My account"${active === 'account' ? ' aria-current="page"' : ''}>${ICON.user}</a>
         <button class="cart" id="cartBtn" aria-label="Open cart"><span class="lbl">Cart</span> <i class="cart-count">0</i></button>
@@ -328,6 +328,7 @@ window.A = (function () {
     document.body.append(...tail.children);
 
     $('#langBtn').onclick = $('#langFoot').onclick = () => T.set(T.ar ? 'en' : 'ar');
+    initSearch(); initPromo();
 
     // nav behaviour
     const ind = $('#ind');
@@ -382,6 +383,143 @@ window.A = (function () {
     addEventListener('storage', e => { if (e.key === 'alola_cart') renderCart(); });
   }
 
+  // ------------------------------------------------ search
+  /** Lower-cases and flattens spelling, so أ/إ/آ, ى/ي, ة/ه, accents, Arabic digits and punctuation never block a match. */
+  const norm = s => String(s ?? '').toLowerCase().normalize('NFKD')
+    .replace(/[\u0660-\u0669]/g, d => d.charCodeAt(0) - 0x660)
+    .replace(/[\u064B-\u065F\u0670\u0640\u0300-\u036F]/g, '')
+    .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/\u0629/g, '\u0647').replace(/\u0624/g, '\u0648').replace(/\u0626/g, '\u064A')
+    .replace(/[^a-z0-9\u0621-\u064A]+/g, ' ').trim();
+  const CAT_AR = { Skincare: 'العناية بالبشرة بشرة', Makeup: 'مكياج ميك اب', Hair: 'شعر', Fragrance: 'عطر عطور برفان', 'Baby care': 'العناية بالطفل بيبي اطفال طفل مواليد', Accessories: 'اكسسوارات اكسسوار' };
+  const hayCache = new WeakMap();
+  const hayOf = p => {
+    let h = hayCache.get(p);
+    if (!h) {
+      const all = norm(`${p.name} ${p.name_ar || ''} ${p.brand} ${p.category} ${CAT_AR[p.category] || ''} ${p.tag || ''}`);
+      h = { name: norm(`${p.name} ${p.name_ar || ''}`), brand: norm(p.brand), all, flat: all.replace(/ /g, '') };
+      hayCache.set(p, h);
+    }
+    return h;
+  };
+  /** 0 = no match; higher = better match. Every word typed must be found, in any order. */
+  function score(p, query) {
+    const q = norm(query);
+    if (!q) return 1;
+    const h = hayOf(p), words = q.split(' ');
+    if (!(words.every(w => h.all.includes(w)) || h.flat.includes(q.replace(/ /g, '')))) return 0;
+    let s = 1;
+    if (h.name.startsWith(q)) s += 6;
+    if (h.brand.startsWith(q)) s += 5;
+    for (const w of words) { if ((' ' + h.name).includes(' ' + w)) s += 2; if ((' ' + h.brand).includes(' ' + w)) s += 2; }
+    return s + (p.stock > 0 ? .5 : 0);
+  }
+
+  /** The search panel behind the header's magnifier: works on every page, on computers and phones. */
+  function initSearch() {
+    const btn = $('#searchBtn'); if (!btn) return;
+    const ar = !!T.ar;
+    const txt = {
+      ph: ar ? 'ابحثي عن منتج أو ماركة…' : 'Search products or brands…', close: ar ? 'إغلاق البحث' : 'Close search',
+      cats: ar ? 'الأقسام' : 'Categories', brands: ar ? 'الماركات' : 'Brands', none: ar ? 'لا توجد نتائج لـ' : 'No results for',
+      tryAgain: ar ? 'جرّبي كلمة أخرى أو تصفحي كل المنتجات.' : 'Try another word, or browse everything.',
+      all: n => ar ? `عرض كل النتائج (${n})` : `See all ${n} results`, browse: ar ? 'تصفحي كل المنتجات' : 'Browse all products',
+      loading: ar ? 'جارٍ التحميل…' : 'Loading…', err: ar ? 'تعذر تحميل المنتجات. يرجى تحديث الصفحة.' : 'Products could not be loaded. Please refresh the page.',
+      sold: ar ? 'نفد' : 'Sold out',
+    };
+    const root = document.createElement('div');
+    root.className = 'sx'; root.hidden = true;
+    root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Search products');
+    root.innerHTML = `<div class="sx-bg" data-sx-close></div><div class="sx-box">
+      <form class="sx-form" role="search" action="shop.html" method="get">${ICON.search}
+        <input class="sx-in" name="q" type="search" dir="auto" placeholder="${esc(txt.ph)}" aria-label="Search products" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" inputmode="search">
+        <button class="icon-btn sx-x" type="button" data-sx-close aria-label="${esc(txt.close)}">${ICON.close}</button></form>
+      <div class="sx-body" aria-live="polite"></div></div>`;
+    document.body.append(root);
+    const form = $('.sx-form', root), input = $('.sx-in', root), body = $('.sx-body', root);
+    let list = null, failed = false, drawTimer, trackTimer, lastTracked = '';
+
+    const chips = () => {
+      const counts = {}; (list || []).forEach(p => { counts[p.brand] = (counts[p.brand] || 0) + 1; });
+      const brands = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 10);
+      return `<div class="sx-h">${txt.cats}</div><div class="sx-chips">${['Skincare', 'Makeup', 'Hair', 'Fragrance', 'Baby care', 'Accessories'].map(c => `<a class="sx-chip" href="shop.html?category=${encodeURIComponent(c)}">${esc(T.t(c))}</a>`).join('')}</div>`
+        + (brands.length ? `<div class="sx-h">${txt.brands}</div><div class="sx-chips">${brands.map(b => `<a class="sx-chip" translate="no" href="shop.html?brand=${encodeURIComponent(b)}">${esc(b)}</a>`).join('')}</div>` : '');
+    };
+    const row = p => `<a class="sx-r" href="${url(p)}"><div class="sx-t ph-${esc(p.category)}">${media(p)}</div>
+      <div class="sx-m"><div class="br" translate="no">${esc(p.brand)}</div><b>${esc(pname(p))}</b></div>
+      <div class="sx-p">${p.stock <= 0 ? `<span class="sx-so">${txt.sold}</span>` : price(p)}</div></a>`;
+    function track(q, n) {
+      clearTimeout(trackTimer);
+      if (q.length < 2 || q === lastTracked) return;
+      trackTimer = setTimeout(() => { lastTracked = q; window.AlolaTrack?.send('search', { query: q, results: n }); }, 1500);
+    }
+    function draw() {
+      const q = input.value.trim();
+      if (failed) { body.innerHTML = `<div class="sx-empty">${txt.err}</div>`; return; }
+      if (!list) { body.innerHTML = `<div class="sx-empty">${txt.loading}</div>`; return; }
+      if (!q) { body.innerHTML = chips(); return; }
+      const hits = list.map(p => [p, score(p, q)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || (b[0].featured ? 1 : 0) - (a[0].featured ? 1 : 0));
+      if (!hits.length) {
+        body.innerHTML = `<div class="sx-empty"><b>${txt.none} “${esc(q)}”</b><p>${txt.tryAgain}</p><p style="margin-top:14px"><a class="btn dk" href="shop.html">${txt.browse}</a></p></div>`;
+        track(q, 0); return;
+      }
+      body.innerHTML = hits.slice(0, 8).map(([p]) => row(p)).join('')
+        + (hits.length > 8 ? `<a class="btn dk sx-all" href="shop.html?q=${encodeURIComponent(q)}">${txt.all(hits.length)}</a>` : '');
+      track(q, hits.length);
+    }
+    function open() {
+      root.hidden = false;
+      document.documentElement.classList.add('sx-lock');
+      input.focus(); // inside the tap itself, so phones open the keyboard
+      draw();
+    }
+    function close() {
+      if (root.hidden) return;
+      root.hidden = true;
+      document.documentElement.classList.remove('sx-lock');
+      btn.focus();
+    }
+    products().then(l => { list = l; if (!root.hidden) draw(); }).catch(() => { failed = true; if (!root.hidden) draw(); });
+    btn.addEventListener('click', open);
+    root.addEventListener('click', e => { if (e.target.closest('[data-sx-close]')) close(); });
+    input.addEventListener('input', () => { clearTimeout(drawTimer); drawTimer = setTimeout(draw, 60); });
+    form.addEventListener('submit', e => { if (!input.value.trim()) e.preventDefault(); }); // otherwise the page's own search shows every result
+    addEventListener('keydown', e => {
+      if (root.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'Tab') { trapFocus(e, $('.sx-box', root)); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = $$('.sx-r, .sx-chip, .sx-all', root); if (!items.length) return;
+        e.preventDefault();
+        const i = items.indexOf(document.activeElement);
+        const next = e.key === 'ArrowDown' ? (i + 1) % items.length : i - 1;
+        (next < 0 ? input : items[next]).focus();
+      }
+    });
+  }
+
+  // ------------------------------------------------ the thin bar at the very top: its wording is set in the dashboard's Home page tab
+  let promoOriginal = null;
+  function drawPromo(p, free) {
+    const el = $('#promo'); if (!el) return;
+    const off = free === false, amount = typeof free === 'number' ? fmt(free) : '';
+    if (p && p.enabled === false) { el.hidden = true; return; }
+    el.hidden = false;
+    const text = p ? ((T.ar && (p.text_ar || '').trim()) || p.text || '').trim() : '';
+    if (text) { if (promoOriginal === null) promoOriginal = el.innerHTML; el.textContent = text.replace(/\{free\}/g, amount || fmt(1000)); return; }
+    if (promoOriginal !== null) { el.innerHTML = promoOriginal; promoOriginal = null; }
+    if (off) { promoOriginal = el.innerHTML; el.textContent = T.ar ? 'الدفع عند الاستلام في كل مصر' : 'Cash on delivery across Egypt'; return; } // free delivery is switched off
+    const b = $('b', el); if (b && amount) b.textContent = amount; // the standard wording follows the free delivery amount
+  }
+  function initPromo() {
+    let last = null; try { last = JSON.parse(localStorage.getItem('alola_promo')); } catch {}
+    if (last) drawPromo(last.promo, last.free); // the last version, so a returning visitor doesn't see the old wording flash first
+    config().then(c => {
+      const free = c.freeShippingOn ? c.freeShippingOver : false;
+      try { localStorage.setItem('alola_promo', JSON.stringify({ promo: c.promo, free })); } catch {}
+      drawPromo(c.promo, free);
+    }).catch(() => {});
+  }
+
   // ------------------------------------------------ scroll reveals
   const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(x => {
     if (!x.isIntersecting) return;
@@ -410,5 +548,5 @@ window.A = (function () {
     requestAnimationFrame(f);
   }
 
-  return { $, $$, esc, fmt, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, cartItems, offerLines, media, card, rating, price, hasVars, vlabel, vprice, vcompare, url, slug, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
+  return { $, $$, esc, fmt, norm, score, loc, pname, products, config, subscribe, brandLogos, GOVERNORATES, areas, areaFields, wireAreas, govs, govFields, wireGovs, govLabel, offersFor, offerBadge, cartOffers, cartItems, offerLines, media, card, rating, price, hasVars, vlabel, vprice, vcompare, url, slug, tagHtml, saved, getCart, setCart, addToCart, cartLines, totals, openCart, flyToCart, toast, mountChrome, reveal, renderCart, ICON, reduced };
 })();

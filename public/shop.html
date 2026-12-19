@@ -39,7 +39,7 @@
   <div class="pl">
     <aside class="side" id="filters" aria-label="Filters">
       <div class="side-h"><h3>Filters</h3><button class="icon-btn" id="filtersClose" aria-label="Close filters"></button></div>
-      <div><h4><label for="q">Search</label></h4><div class="searchbox" id="searchBox"><input class="in" id="q" type="search" placeholder="e.g. Anua serum…" autocomplete="off"></div></div>
+      
       <div><h4>Category</h4><div class="fc" id="fCat"></div></div>
       <div><h4>Brand</h4><div id="fBrand"></div></div>
       <div><h4>Price</h4><div class="pv"><span id="pMinL"></span><span id="pMaxL"></span></div>
@@ -53,6 +53,7 @@
       <button class="btn dk ftg" id="filtersApply" style="width:100%"></button>
     </aside>
     <div>
+      <div class="searchbox shop-search" id="searchBox"><label class="sr" for="q">Search</label><input class="in" id="q" type="search" placeholder="Search products or brands…" enterkeyhint="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
       <div class="toolbar">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn dk ftg" id="filtersOpen" style="padding:10px 20px">Filters</button><span class="cnt" id="count" aria-live="polite"></span></div>
         <div><label class="sr" for="sort">Sort by</label><select class="in" id="sort">

@@ -27,6 +27,10 @@ A cosmetics store and admin dashboard. The site is static files hosted on **GitH
 - Live new-order alerts: bell counter, pop-up, sound, tab title count and optional desktop alerts
 - Discount codes: a percentage off, an amount off or free delivery, with optional minimum order, usage limit and expiry date
 - Brand logos (Home page tab): upload each brand's logo for the home page's "Shop by brand" section, which lists brands under each category they sell in
+- Categories: Skincare, Makeup, Hair, Fragrance, Baby care and Accessories (a CHECK on `products.category` in `supabase/schema.sql`; add new ones there, in the dashboard lists in `public/admin/admin.js`, and in `shop.js`, `home.js`, `i18n.js` and the `CAT_AR` list in `common.js`)
+- More product photos: up to 8 extra photos per product (Products > edit > More photos), shown as thumbnails under the main photo on the product page, with swipe on phones
+- Home page tab, besides the boxes: untick **Show this box** to remove a small box (the others grow to fill the space), edit the **Top bar** wording in English and Arabic (`{free}` stands for the free delivery amount), and set the **Free delivery** amount or switch free delivery off
+- Search: the header magnifier opens a search panel on every page (live results; Arabic spelling variants and accents are ignored); the shop page has its own always-visible search box
 - Home page: edit the three boxes at the top of the home page for offers and ads: text in English and Arabic, buttons and links, a picture (in the drawing's place or filling the box) and a background colour, or full-box banner pictures that play as a slideshow (with Arabic versions and links), with a preview before saving
 - Themes: switch the live store between the normal look, New Year, Halloween, Ramadan and Eid, straight away or scheduled for set dates
 
@@ -54,3 +58,9 @@ test/              Database tests
 scripts/serve.js   Local development server
 stock-sync/        Windows program that sends E-Stock's stock to the store every 30 minutes
 ```
+
+## Changing the live site
+
+**Edit the files in this repository, never the files on Hostinger.** Every push to `main` (and a daily run at 01:30 UTC) rebuilds the site and Hostinger replaces everything in `public_html` with it, so changes made directly on the server disappear within a day.
+
+Database changes are applied in Supabase (SQL editor) and kept in `supabase/schema.sql`; `supabase/migration-storefront-extras.sql` adds the categories, extra photos, top bar and free delivery switch to a database that already exists.

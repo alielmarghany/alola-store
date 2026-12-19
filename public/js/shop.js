@@ -4,12 +4,13 @@
   A.mountChrome('shop');
   $('#filtersClose').innerHTML = A.ICON.close;
   $('#searchBox').insertAdjacentHTML('afterbegin', A.ICON.search);
+  $('#q').placeholder = T.ar ? 'ابحثي عن منتج أو ماركة…' : 'Search products or brands…';
 
   let products;
   try { products = await A.products(); }
   catch { $('#grid').innerHTML = '<div class="empty"><h3>Products could not be loaded</h3><p>Please refresh the page.</p></div>'; return; }
 
-  const CATS = ['Skincare', 'Makeup', 'Hair', 'Fragrance'];
+  const CATS = ['Skincare', 'Makeup', 'Hair', 'Fragrance', 'Baby care', 'Accessories'];
   const brands = [...new Set(products.map(p => p.brand))].sort((a, b) => a.localeCompare(b));
   const STEP = 10;
   const floor = Math.floor(Math.min(...products.map(p => p.price), 0) / STEP) * STEP;
@@ -45,11 +46,7 @@
 
   /** Products matching F, optionally ignoring one filter (used for the facet counts). */
   function match(p, skip) {
-    const q = F.q.trim().toLowerCase();
-    if (q) {
-      const hay = `${p.name} ${p.name_ar || ''} ${p.brand} ${p.category} ${T.t(p.category)}`.toLowerCase();
-      if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
-    }
+    if (F.q.trim() && !A.score(p, F.q)) return false;
     if (skip !== 'category' && F.category && p.category !== F.category) return false;
     if (skip !== 'brand' && F.brands.length && !F.brands.includes(p.brand)) return false;
     if (p.price < F.min || p.price > F.max) return false;
@@ -100,7 +97,8 @@
     fill.style.right = (100 - ((F.max - floor) / span) * 100) + '%';
 
     // Results
-    const list = products.filter(p => match(p)).sort(SORTS[F.sort]);
+    const ranked = F.q.trim() && F.sort === 'featured'; // while searching, the best match comes first
+    const list = products.filter(p => match(p)).sort(ranked ? (a, b) => A.score(b, F.q) - A.score(a, F.q) || SORTS.featured(a, b) : SORTS[F.sort]);
     const label = `${list.length} product${list.length === 1 ? '' : 's'}`;
     $('#count').textContent = label;
     clearTimeout(searchTimer);
@@ -134,6 +132,7 @@
   }
 
   $('#q').addEventListener('input', e => { F.q = e.target.value; render(); });
+  $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }); // closes the phone keyboard
   $('#sort').addEventListener('change', e => { F.sort = e.target.value; render(); });
   pMin.addEventListener('input', () => { F.min = Math.min(Number(pMin.value), F.max); pMin.value = F.min; render(); });
   pMax.addEventListener('input', () => { F.max = Math.max(Number(pMax.value), F.min); pMax.value = F.max; render(); });

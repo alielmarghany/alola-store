@@ -47,7 +47,7 @@ window.T = (function () {
     'Search products': 'ابحثي عن منتج', 'Open cart': 'فتح السلة', 'Close cart': 'إغلاق السلة', 'Menu': 'القائمة', 'Main': 'الرئيسية', 'Alola home': 'الصفحة الرئيسية', 'Filters': 'الفلاتر', 'Close filters': 'إغلاق الفلاتر', 'Shopping cart': 'سلة التسوق',
 
     // categories
-    'Skincare': 'العناية بالبشرة', 'Makeup': 'المكياج', 'Hair': 'الشعر', 'Fragrance': 'العطور', 'All': 'الكل',
+    'Skincare': 'العناية بالبشرة', 'Makeup': 'المكياج', 'Hair': 'الشعر', 'Fragrance': 'العطور', 'Baby care': 'العناية بالطفل', 'Accessories': 'الإكسسوارات', 'All': 'الكل',
 
     // landing page
     'Delivered across Egypt': 'توصيل لكل مصر', 'Glow': 'تألّقي', 'loud.': 'بلا حدود.',
@@ -161,7 +161,7 @@ window.T = (function () {
     [/^Show (\d[\d,]*) products?$/, (_, n) => `عرض ${count(n, 'منتج واحد', 'منتج')}`],
     [/^(\d+) items?$/, (_, n) => count(n, 'منتج واحد', 'منتج')],
     [/^Browse all (\d+) products$/, (_, n) => `تصفحي كل المنتجات (${n})`],
-    [/^Browse all (skincare|makeup|hair|fragrance)$/, (_, c) => `تصفحي ${t(c[0].toUpperCase() + c.slice(1))}`],
+    [/^Browse all (skincare|makeup|hair|fragrance|baby care|accessories)$/, (_, c) => `تصفحي ${t(c[0].toUpperCase() + c.slice(1))}`],
     [/^(\d+)h$/, (_, n) => `${n} ساعة`],
     [/^Only (\d+) left in stock$/, (_, n) => `متبقي ${n} فقط في المخزون`],
     [/^Only (\d+) in stock$/, (_, n) => `متبقي ${n} فقط في المخزون`],

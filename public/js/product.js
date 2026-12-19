@@ -35,7 +35,7 @@
 
   root.innerHTML = `<a class="crumb" href="shop.html">${A.ICON.back} All products</a>
     <div class="pdg">
-      <div class="gm ph-${esc(p.category)}" id="gallery">${A.tagHtml(p)}<button class="heart${A.saved().includes(p.id) ? ' on' : ''}" data-heart="${p.id}" aria-label="Save ${esc(A.pname(p))}" aria-pressed="${A.saved().includes(p.id)}">${A.ICON.heart}</button>${media(p)}</div>
+      <div class="gcol"><div class="gm ph-${esc(p.category)}" id="gallery">${A.tagHtml(p)}<button class="heart${A.saved().includes(p.id) ? ' on' : ''}" data-heart="${p.id}" aria-label="Save ${esc(A.pname(p))}" aria-pressed="${A.saved().includes(p.id)}">${A.ICON.heart}</button>${media(p)}</div><div class="gthumbs" id="gthumbs" hidden></div></div>
       <div class="pdi">
         <div class="br"><a href="shop.html?brand=${encodeURIComponent(p.brand)}">${esc(p.brand)}</a> · <a href="shop.html?category=${encodeURIComponent(p.category)}">${esc(p.category)}</a></div>
         <h1>${esc(A.pname(p))}</h1>
@@ -64,6 +64,21 @@
   $('#addBtn').onclick = async () => {
     if (await A.addToCart(p.id, qty, cur?.id)) { A.flyToCart($('#gallery .media')); A.toast('Added to cart'); setTimeout(() => A.openCart(true), 620); }
   };
+  // More photos: the main photo (or the chosen variation's) first, then the extra ones.
+  let pic = 0;
+  const pics = () => [cur?.image || p.image, ...(p.images || [])].filter(Boolean);
+  function showPic(i) {
+    const list = pics(); pic = Math.max(0, Math.min(i, list.length - 1));
+    const img = list[pic] || p.image;
+    $('#gallery .media')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: media({ ...p, image: img }) }).firstElementChild);
+    drawThumbs();
+  }
+  function drawThumbs() {
+    const list = pics(), box = $('#gthumbs');
+    box.hidden = list.length < 2;
+    box.innerHTML = list.length < 2 ? '' : list.map((src, i) => `<button type="button" class="gt${i === pic ? ' on' : ''}" data-gt="${i}" aria-label="Photo ${i + 1} of ${list.length}" aria-current="${i === pic}"><img src="${esc(src)}" alt="" width="72" height="72" loading="lazy" decoding="async"></button>`).join('');
+    $$('[data-gt]', box).forEach(b => b.onclick = () => showPic(Number(b.dataset.gt)));
+  }
   function showVariant() {
     p.options.forEach((_, k) => { $(`#vpv${k}`).textContent = cur.opts[k]; });
     $$('.vbtn').forEach(b => {
@@ -76,8 +91,7 @@
     const s = stockOf(cur.stock);
     $('#stk').className = `stk ${s[0]}`; $('#stk').innerHTML = `<i></i>${s[1]} · VAT included`;
     $('#addBtn').disabled = cur.stock <= 0; $('#addBtn').textContent = cur.stock <= 0 ? 'Sold out' : 'Add to cart';
-    const img = cur.image || p.image;
-    $('#gallery .media')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: media({ ...p, image: img }) }).firstElementChild);
+    showPic(0);
     setQty(qty);
     const u = new URL(location.href); u.searchParams.set('v', cur.id); history.replaceState(null, '', u);
   }
@@ -90,6 +104,7 @@
     });
     showVariant();
   }
+  drawThumbs();
 
   $$('[role=tab]').forEach((t, i) => t.onclick = () => {
     $$('[role=tab]').forEach((x, j) => x.setAttribute('aria-selected', i === j));
@@ -97,9 +112,18 @@
   });
 
   // Hover zoom follows the cursor
-  const g = $('#gallery'), m = $('.media', g);
+  const g = $('#gallery'), m = () => $('.media', g);
   if (!A.reduced && matchMedia('(hover:hover)').matches) {
-    g.addEventListener('mousemove', e => { const r = g.getBoundingClientRect(); m.style.transformOrigin = `${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`; m.style.transform = 'scale(1.45)'; });
-    g.addEventListener('mouseleave', () => { m.style.transform = ''; });
+    g.addEventListener('mousemove', e => { const r = g.getBoundingClientRect(); m().style.transformOrigin = `${((e.clientX - r.left) / r.width) * 100}% ${((e.clientY - r.top) / r.height) * 100}%`; m().style.transform = 'scale(1.45)'; });
+    g.addEventListener('mouseleave', () => { m().style.transform = ''; });
   }
+  // Swipe through the photos on a phone.
+  let sx = null;
+  g.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  g.addEventListener('touchend', e => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx; sx = null;
+    const n = pics().length;
+    if (n > 1 && Math.abs(dx) > 40) showPic((pic + (dx < 0 ? 1 : -1) + n) % n);
+  });
 })();

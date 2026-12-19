@@ -946,3 +946,58 @@ test('variations: options, own stock and price, checkout and cancelling', async 
   await save('{}', []);
   await db.query('delete from products where id = $1', [p]);
 });
+
+test('Baby care and Accessories products, with up to 8 extra photos', async () => {
+  const pic = n => `https://x.supabase.co/storage/v1/object/public/product-images/${n}.webp`;
+  for (const category of ['Baby care', 'Accessories']) {
+    const made = await one(admin('insert into products (name,brand,category,price,stock,image,images) values ($1,$2,$3,100,5,$4,$5) returning *', [`Test ${category}`, 'Alola', category, pic(1), [pic(2), pic(3)]]));
+    assert.equal(made.category, category);
+    assert.deepEqual(made.images, [pic(2), pic(3)]);
+    assert.equal((await one(anon('select images from products where id = $1', [made.id]))).images.length, 2); // shoppers see them
+    await admin('delete from products where id = $1', [made.id]);
+  }
+  const base = ['Photo test', 'Alola', 'Hair'];
+  await assert.rejects(admin("insert into products (name,brand,category,price) values ('Toy','Alola','Toys',100)"), /check/);
+  await assert.rejects(admin('insert into products (name,brand,category,price,images) values ($1,$2,$3,100,$4)', [...base, ['http://insecure.example/a.png']]), /check/);
+  await assert.rejects(admin('insert into products (name,brand,category,price,images) values ($1,$2,$3,100,$4)', [...base, [pic(1) + '")']]), /check/);
+  await assert.rejects(admin('insert into products (name,brand,category,price,images) values ($1,$2,$3,100,$4)', [...base, Array.from({ length: 9 }, (_, i) => pic(i))]), /check/);
+  const ok = await one(admin('insert into products (name,brand,category,price,images) values ($1,$2,$3,100,$4) returning id, images', [...base, Array.from({ length: 8 }, (_, i) => pic(i))]));
+  assert.equal(ok.images.length, 8);
+  await admin('delete from products where id = $1', [ok.id]);
+});
+
+test('the top bar text, and the free delivery limit with its on/off switch, are set by admins', async () => {
+  const bar = { enabled: true, text: ' Free delivery over {free} ', text_ar: 'توصيل مجاني فوق {free}', sneaky: 'dropped' };
+  await assert.rejects(stranger('select admin_set_promo($1::jsonb)', [JSON.stringify(bar)]), /Not authorised/);
+  await assert.rejects(anon('select admin_set_promo($1::jsonb)', [JSON.stringify(bar)]), /permission denied/);
+  const saved = (await one(admin('select admin_set_promo($1::jsonb) r', [JSON.stringify(bar)]))).r;
+  assert.deepEqual(saved, { enabled: true, text: 'Free delivery over {free}', text_ar: 'توصيل مجاني فوق {free}' });
+  assert.deepEqual((await one(anon('select promo from store_settings'))).promo, saved); // everyone can read it
+  await assert.rejects(admin('select admin_set_promo($1::jsonb)', [JSON.stringify({ text: 'x'.repeat(141) })]), /140/);
+  assert.equal((await one(admin("select admin_set_promo('{\"enabled\":false}'::jsonb) r"))).r.enabled, false);
+  await admin('select admin_set_promo(null)');
+  assert.equal((await one(anon('select promo from store_settings'))).promo, null);
+
+  // Free delivery: the limit can change, and it can be switched off.
+  const ship = async n => (await db.query("select shipping_for($1, null, 'Cairo') r", [n])).rows[0].r; // checkout calls it inside place_order
+  await assert.rejects(stranger('select admin_set_free_shipping(2000, true)'), /Not authorised/);
+  await assert.rejects(anon('select admin_set_free_shipping(2000, true)'), /permission denied/);
+  for (const bad of [-1, 1000001]) await assert.rejects(admin('select admin_set_free_shipping($1, true)', [bad]), /between/);
+  await admin('select admin_set_free_shipping(2000, true)');
+  assert.equal(await ship(1500), 60);
+  assert.equal(await ship(2000), 0);
+  await admin('select admin_set_free_shipping(2000, false)'); // off: even a big order pays delivery
+  assert.equal(await ship(5000), 60);
+  const s = await one(anon('select free_shipping_over, free_shipping_on from store_settings'));
+  assert.deepEqual([s.free_shipping_over, s.free_shipping_on], [2000, false]); // the amount is kept for when it is switched back on
+  await admin('select admin_set_free_shipping(1000, true)');
+  assert.equal(await ship(1000), 0);
+});
+
+test('a small hero box can be removed from the home page', async () => {
+  const saved = (await one(admin('select admin_set_hero($1::jsonb) r', [JSON.stringify({ main: {}, t2: { title: 'A', hidden: true }, t3: { title: 'B' } })]))).r;
+  assert.equal(saved.t2.hidden, true);
+  assert.equal(saved.t3.hidden, false);
+  assert.equal(saved.main.hidden, false);
+  await admin('select admin_set_hero(null)');
+});

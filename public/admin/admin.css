@@ -496,3 +496,10 @@ h1,h2,h3{text-wrap:balance}
 .vimg label{position:relative;overflow:hidden}
 .vimg img{border-radius:8px;object-fit:cover}
 .vgrid .btn{min-height:34px;padding:4px 10px}
+
+/* More photos in the product form */
+.gal{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.gal-i{width:104px}
+.gal-i img{width:104px;height:104px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:12px;display:block}
+.gal-b{display:flex;gap:4px;justify-content:center;margin-top:6px}
+.gal-b .btn{padding:4px 0;min-width:0;width:24px;height:28px;font-size:13px;line-height:1;justify-content:center}

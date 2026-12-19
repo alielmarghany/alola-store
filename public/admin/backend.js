@@ -45,14 +45,17 @@ window.AdminDB = (function () {
     if (!Number.isInteger(b.price) || b.price <= 0) throw new Error('Price must be a whole number above 0');
     if (!Number.isInteger(b.stock) || b.stock < 0) throw new Error('Stock must be a whole number, 0 or more');
     if (b.compare_at !== null && (!Number.isInteger(b.compare_at) || b.compare_at <= b.price)) throw new Error('Original price must be higher than the selling price');
-    return { ...b, name, brand };
+    const images = Array.isArray(b.images) ? b.images.filter(Boolean) : [];
+    if (images.length > 8) throw new Error('A product can have 8 extra photos at most');
+    return { ...b, name, brand, images };
   }
-  async function saveProduct(id, body, previousImage) {
+  async function saveProduct(id, body, previousImage, previousImages = []) {
     const row = cleanProduct(body);
     const { data, error } = id ? await sb.from('products').update(row).eq('id', id).select('id').single() : await sb.from('products').insert(row).select('id').single();
     if (error?.code === '23505') throw new Error('That product code is already used by another product');
     check(error);
     if (previousImage && previousImage !== row.image) await removeImage(previousImage);
+    for (const u of previousImages) if (!row.images.includes(u) && u !== row.image) await removeImage(u); // photos taken out of the gallery
     return data.id;
   }
   /** Options (e.g. Size, Colour) and one row per combination; the database checks them and keeps the product's stock in step. */
@@ -64,6 +67,7 @@ window.AdminDB = (function () {
     const { error } = await sb.from('products').delete().eq('id', p.id);
     check(error);
     if (p.image) await removeImage(p.image);
+    for (const u of p.images || []) await removeImage(u);
   }
   async function removeImage(url) {
     const key = url.split(`/${BUCKET}/`)[1];
@@ -194,6 +198,18 @@ window.AdminDB = (function () {
       return data.theme;
     },
     setTheme: theme => rpc('admin_set_theme', { p_theme: theme }),
+    promo: async () => {
+      const { data, error } = await sb.from('store_settings').select('promo').single();
+      check(error);
+      return data.promo;
+    },
+    setPromo: p => rpc('admin_set_promo', { p_promo: p }),
+    freeShipping: async () => {
+      const { data, error } = await sb.from('store_settings').select('free_shipping_over,free_shipping_on').single();
+      check(error);
+      return { over: data.free_shipping_over, on: data.free_shipping_on !== false };
+    },
+    setFreeShipping: (n, on) => rpc('admin_set_free_shipping', { p_amount: n, p_on: on }),
     hero: async () => {
       const { data, error } = await sb.from('store_settings').select('hero').single();
       check(error);

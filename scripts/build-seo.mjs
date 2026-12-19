@@ -62,7 +62,7 @@ for (const p of products) {
     brand: { '@type': 'Brand', name: p.brand },
     category: p.category,
     url,
-    ...(p.image ? { image: [p.image] } : {}),
+    ...(p.image ? { image: [p.image, ...(p.images || [])] } : {}),
     ...(p.description ? { description: clip(p.description, 5000) } : {}),
     offers: {
       '@type': low === high ? 'Offer' : 'AggregateOffer',

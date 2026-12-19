@@ -62,7 +62,7 @@
   ].map(([n, s, l]) => `<div class="rev">${typeof n === 'number' ? `<b data-count="${n}" data-suffix="${s}">0</b>` : `<b>${n}<small>${s}</small></b>`}<span>${l}</span></div>`).join('');
 
   // Categories filter the featured rail
-  const CATS = ['Skincare', 'Makeup', 'Hair', 'Fragrance'];
+  const CATS = ['Skincare', 'Makeup', 'Hair', 'Fragrance', 'Baby care', 'Accessories'];
   let active = null;
   $('#cats').innerHTML = CATS.map(c => {
     const list = products.filter(p => p.category === c);
@@ -78,7 +78,7 @@
     $$('.card', rail).forEach((el, i) => A.reduced || el.animate([{ opacity: 0, transform: 'translateY(22px)' }, { opacity: 1, transform: 'none' }], { duration: 550, delay: i * 55, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
     $$('.cat').forEach(b => { const on = b.dataset.cat === active; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     $('#allBtn').textContent = active ? `Browse all ${active.toLowerCase()}` : `Browse all ${products.length} products`;
-    $('#allBtn').href = active ? `shop.html?category=${active}` : 'shop.html';
+    $('#allBtn').href = active ? `shop.html?category=${encodeURIComponent(active)}` : 'shop.html';
   }
   $('#cats').addEventListener('click', e => {
     const b = e.target.closest('.cat'); if (!b) return;
@@ -103,7 +103,7 @@
 
   // Brands by category: the categories are the steps on the left, each with its brands' logos on the right.
   // Brands come from the products in stock, so the section follows the catalogue; logos are set in the dashboard.
-  const byCat = ['Skincare', 'Hair', 'Makeup', 'Fragrance']
+  const byCat = ['Skincare', 'Hair', 'Makeup', 'Fragrance', 'Baby care', 'Accessories']
     .map(c => ({ c, brands: [...new Set(products.filter(p => p.category === c).map(p => p.brand))].sort((a, b) => a.localeCompare(b)) }))
     .filter(x => x.brands.length);
   if (byCat.length) {

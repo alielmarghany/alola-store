@@ -110,6 +110,11 @@ window.AlolaHero = (function () {
     for (const k of ['t2', 't3']) {
       const b = h[k] || {}, tile = document.getElementById(k === 't2' ? 'tileT2' : 'tileT3');
       if (!tile) continue;
+      tile.hidden = false;
+      if (b.hidden === true) { // removed in the dashboard: keep an empty drawing spot so the page code never trips on it
+        tile.classList.remove('is-banner', 'has-cover', 'on-light', 'on-dark'); tile.style.background = '';
+        tile.innerHTML = `<div class="tile-art" id="art${k.toUpperCase()}"></div>`; tile.hidden = true; continue;
+      }
       if (isBanner(b)) { banner(tile, b, ar() ? 'العروض' : 'Offers'); out[k] = 'banner'; continue; }
       const title = say(b, 'title'), small = say(b, 'text'), link = safeLink(b.link || '');
       tile.innerHTML = `${title ? `<div class="big">${esc(title)}</div>` : ''}${small ? `<small>${esc(small)}</small>` : ''}
@@ -119,6 +124,8 @@ window.AlolaHero = (function () {
     }
     // Pictures shown in the drawing spots replace the product drawings there.
     for (const k of ['t2', 't3']) if (out[k] && out[k] !== 'banner') document.getElementById('art' + k.toUpperCase()).innerHTML = `<img src="${esc(out[k])}" alt="">`;
+    const hid = ['t2', 't3'].filter(k => (h[k] || {}).hidden === true), bento = document.querySelector('.bento');
+    if (bento) bento.dataset.hide = hid.length === 2 ? 'both' : hid[0] || ''; // the layout grows the boxes that are left
     return out;
   }
   return { DEFAULT, render, safeLink, safeImage };

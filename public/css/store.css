@@ -577,3 +577,75 @@ html[lang=ar] .legal .lg-en,html:not([lang=ar]) .legal .lg-ar{display:none}
 .legal .page-h p{color:var(--mute)}
 .ft-b a{text-decoration:underline}
 .ret-note{font-size:12.5px;color:var(--mute);line-height:1.55;margin-top:12px;text-align:center}.ret-note a{color:var(--olive);font-weight:600;text-decoration:underline}
+
+/* ---------------------------------------------------------------- search panel (the magnifier in the header, on every page) */
+html.sx-lock{overflow:hidden}
+.sx{position:fixed;inset:0;z-index:130}
+.sx-bg{position:absolute;inset:0;background:rgba(30,20,14,.5);backdrop-filter:blur(3px);animation:sxFade .2s both}
+.sx-box{position:relative;margin:56px auto 0;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 88px);max-height:calc(100dvh - 88px);display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border-radius:26px;box-shadow:0 30px 70px -20px rgba(30,20,14,.55);overflow:hidden;animation:sxIn .28s var(--ease) both}
+.sx-form{display:flex;align-items:center;gap:10px;padding:10px 12px;padding-inline-start:20px;background:var(--card);border-bottom:1px solid var(--line);margin:0}
+.sx-form>svg{width:20px;height:20px;flex:none;color:var(--mute)}
+.sx-in{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:17px;min-height:46px;padding:0;-webkit-appearance:none;appearance:none;border-radius:0;box-shadow:none}
+.sx-in::-webkit-search-cancel-button,.sx-in::-webkit-search-decoration{-webkit-appearance:none;display:none}
+.sx-body{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:8px 8px 12px}
+.sx-h{font:700 12px var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:14px 12px 8px}
+.sx-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 6px}
+.sx-chip{display:inline-flex;align-items:center;min-height:40px;padding:8px 16px;border:1px solid var(--line);border-radius:99px;background:var(--card);font-size:14px;font-weight:500;transition:border-color .2s,background-color .2s,color .2s}
+.sx-chip:hover,.sx-chip:focus-visible{border-color:var(--olive);background:var(--sage)}
+.sx-r{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:18px;transition:background-color .2s}
+.sx-r:hover,.sx-r:focus-visible{background:var(--card)}
+.sx-t{width:64px;height:64px;flex:none;border-radius:14px;overflow:hidden;display:grid;place-items:center}
+.sx-t:has(.photo){background:#fff}
+.sx-t .media{width:90%;height:90%}
+.sx-t .media.photo{width:100%;height:100%}
+.sx-t img{width:100%;height:100%;object-fit:contain}
+.sx-t .pack{width:100%;height:100%}
+.sx-m{flex:1;min-width:0}
+.sx-m b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:700 15px/1.25 var(--display);letter-spacing:-.02em;margin-top:2px}
+.sx-p{flex:none;font-weight:700;font-size:14px;text-align:end;white-space:nowrap}
+.sx-p s{display:block;font-weight:400;font-size:12px;color:var(--mute);margin:0}
+.sx-so{color:var(--mute);font-weight:500}
+.sx-all{display:flex;margin:8px 12px 0}
+.sx-empty{text-align:center;color:var(--mute);padding:34px 16px}
+.sx-empty b{display:block;color:var(--ink);font:700 20px var(--display);margin-bottom:6px}
+@keyframes sxFade{from{opacity:0}}
+@keyframes sxIn{from{opacity:0;transform:translateY(-14px) scale(.98)}}
+@media(max-width:900px){
+  .sx-box{margin:0;width:100%;max-height:none;height:100vh;height:100dvh;border-radius:0;animation-name:sxFade}
+  .sx-in{font-size:16px}
+  .sx-form{padding-top:max(10px,env(safe-area-inset-top))}
+}
+@media(prefers-reduced-motion:reduce){.sx-bg,.sx-box{animation:none}}
+
+/* search box on the all-products page: always visible, also on phones */
+.shop-search{margin-bottom:14px}
+
+/* ---------------------------------------------------------------- hero boxes removed in the dashboard: the boxes left grow to fill the space */
+.bento .tile[hidden]{display:none!important}
+@media(min-width:901px){
+  /* one small box removed: the other one takes both rows */
+  .bento[data-hide="t2"] .t3,.bento[data-hide="t3"] .t2{grid-row:span 2}
+  /* both removed: the big box takes the whole width. A banner keeps its 7:5 shape, so the same 1400x1000 picture still fits */
+  .bento[data-hide="both"]{grid-template-rows:none}
+  .bento[data-hide="both"] .main{grid-column:1/-1;grid-row:auto;min-height:542px}
+  .bento[data-hide="both"] .main.is-banner{min-height:0;aspect-ratio:7/5;align-self:start}
+}
+@media(max-width:900px){
+  /* the small box left takes the full width, like the big one */
+  .bento[data-hide="t2"] .t3,.bento[data-hide="t3"] .t2{grid-column:1/-1}
+}
+
+/* ---------------------------------------------------------------- categories: Baby care and Accessories (the class of "Baby care" is read as ph-Baby / cat-Baby) */
+.cat-Baby{background:#dfeaf3}.cat-Accessories{background:#e9e1f1}
+.ph-Baby{background:linear-gradient(145deg,#e8f1f8,#b9d3e6)}
+.ph-Accessories{background:linear-gradient(145deg,#f0eaf7,#cbbbe2)}
+@media(min-width:901px){.cats{grid-template-columns:repeat(3,1fr)}}
+
+/* ---------------------------------------------------------------- more photos on the product page */
+.gcol{min-width:0}
+.gthumbs{display:flex;gap:10px;margin-top:12px;overflow-x:auto;padding:4px 2px 6px;scrollbar-width:thin}
+.gthumbs[hidden]{display:none}
+.gt{flex:none;width:72px;height:72px;padding:0;border-radius:16px;border:2px solid var(--line);background:#fff;overflow:hidden;cursor:pointer;transition:border-color .2s,transform .2s}
+.gt img{display:block;width:100%;height:100%;object-fit:contain}
+.gt:hover{transform:translateY(-2px)}
+.gt.on,.gt:focus-visible{border-color:var(--olive)}
