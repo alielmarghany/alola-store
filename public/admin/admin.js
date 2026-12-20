@@ -1090,25 +1090,31 @@
       $$('[data-ov]', dr).forEach(i => i.onchange = () => { opts[i.dataset.ov].values = i.value; rebuild(); });
       $$('[data-orm]', dr).forEach(b => b.onclick = () => { opts.splice(Number(b.dataset.orm), 1); drawOpts(); rebuild(); });
     }
+    const vpics = x => [x.image, ...(x.images || [])].filter(Boolean);
     function drawVars() {
       $('#stockFld', dr).hidden = vars.length > 0;
       const base = val('f_price'), lbl = x => esc(x.opts.join(' / '));
-      $('#varGrid', dr).innerHTML = vars.length ? `<div class="tbl-wrap vgrid"><table><thead><tr><th>${esc(optNames().join(' / '))}</th><th>Stock</th><th>Price</th><th>Original price</th><th>Code</th><th>Photo</th><th>Show</th></tr></thead><tbody>
+      $('#varGrid', dr).innerHTML = vars.length ? `<div class="tbl-wrap vgrid"><table><thead><tr><th>${esc(optNames().join(' / '))}</th><th>Stock</th><th>Price</th><th>Original price</th><th>Code</th><th>Photos</th><th>Show</th></tr></thead><tbody>
         ${vars.map((x, k) => `<tr><td><b>${lbl(x)}</b></td>
           <td><input class="in" data-vf="stock" data-k="${k}" type="number" min="0" step="1" inputmode="numeric" aria-label="Stock of ${lbl(x)}" value="${esc(x.stock ?? 0)}"></td>
           <td><input class="in" data-vf="price" data-k="${k}" type="number" min="1" step="1" inputmode="numeric" placeholder="${esc(base)}" aria-label="Price of ${lbl(x)}" value="${esc(x.price ?? '')}"></td>
           <td><input class="in" data-vf="compare_at" data-k="${k}" type="number" min="1" step="1" inputmode="numeric" placeholder="Optional" aria-label="Original price of ${lbl(x)}" value="${esc(x.compare_at ?? '')}"></td>
           <td><input class="in" data-vf="code" data-k="${k}" maxlength="40" spellcheck="false" placeholder="Optional" aria-label="Code of ${lbl(x)}" value="${esc(x.code || '')}"></td>
-          <td><div class="vimg">${x.image ? `<img src="${esc(x.image)}" alt="" width="36" height="36"><button type="button" class="btn ln" data-vrm="${k}" aria-label="Remove photo of ${lbl(x)}">✕</button>` : `<label class="btn ln" style="cursor:pointer">Upload<input type="file" data-vup="${k}" accept="image/png,image/jpeg,image/webp" class="sr"></label>`}</div></td>
+          <td><div class="vimg">${vpics(x).map((u, j) => `<span class="vpic${j ? '' : ' main'}"><button type="button" class="vpic-i" data-vmain="${k}:${j}" title="${j ? 'Make this the main photo' : 'Main photo'}" aria-label="${j ? `Make photo ${j + 1} the main photo of ${lbl(x)}` : `Main photo of ${lbl(x)}`}"><img src="${esc(u)}" alt="" width="36" height="36"></button><button type="button" class="vpic-x" data-vrm="${k}:${j}" aria-label="Remove photo ${j + 1} of ${lbl(x)}">✕</button></span>`).join('')}${vpics(x).length < 9 ? `<label class="btn ln" style="cursor:pointer">${vpics(x).length ? '+' : 'Upload'}<input type="file" data-vup="${k}" accept="image/png,image/jpeg,image/webp" multiple class="sr" aria-label="Add photos to ${lbl(x)}"></label>` : ''}</div></td>
           <td><input type="checkbox" data-vf="active" data-k="${k}" aria-label="Show ${lbl(x)} in store" ${x.active ? 'checked' : ''}></td></tr>`).join('')}
         </tbody></table></div><p class="v-hint" id="vSum"></p>` : '';
       const sum = () => { const s = $('#vSum', dr); if (s) s.textContent = `${vars.length} variation${vars.length === 1 ? '' : 's'} · ${vstock()} in stock in total`; };
       sum();
       $$('[data-vf]', dr).forEach(i => i.oninput = () => { vars[i.dataset.k][i.dataset.vf] = i.type === 'checkbox' ? i.checked : i.value; sum(); });
-      $$('[data-vrm]', dr).forEach(b => b.onclick = () => { vars[b.dataset.vrm].image = null; drawVars(); });
-      $$('[data-vup]', dr).forEach(i => i.onchange = e => {
-        const file = e.target.files[0]; if (!file) return;
-        db.upload(file).then(url => { vars[i.dataset.vup].image = url; drawVars(); }).catch(fail);
+      // The first photo is the variation's main one; the rest are its extra photos. Without any, the product's photos are used.
+      const setPics = (k, list) => { vars[k].image = list[0] || null; vars[k].images = list.slice(1); drawVars(); };
+      $$('[data-vrm]', dr).forEach(b => b.onclick = () => { const [k, j] = b.dataset.vrm.split(':').map(Number), list = vpics(vars[k]); list.splice(j, 1); setPics(k, list); });
+      $$('[data-vmain]', dr).forEach(b => b.onclick = () => { const [k, j] = b.dataset.vmain.split(':').map(Number); if (!j) return; const list = vpics(vars[k]); list.unshift(...list.splice(j, 1)); setPics(k, list); });
+      $$('[data-vup]', dr).forEach(i => i.onchange = async e => {
+        const k = Number(i.dataset.vup), files = [...e.target.files].slice(0, 9 - vpics(vars[k]).length); e.target.value = '';
+        const list = vpics(vars[k]);
+        for (const f of files) { try { list.push(await db.upload(f)); } catch (ex) { fail(ex); break; } }
+        setPics(k, list);
       });
     }
     $('#addOpt', dr).onclick = () => { if (opts.length < 3) { opts.push({ name: '', values: '' }); drawOpts(); $(`#on${opts.length - 1}`, dr).focus(); } };
@@ -1138,7 +1144,7 @@
         savedId = await db.saveProduct(savedId, body, isNew ? null : p.image, isNew ? [] : (p.images || []));
         if (vars.length || hadVars) {
           await db.saveVariants(savedId, vars.length ? optNames() : [], vars.map(x => ({ id: x.id, opts: x.opts, stock: String(x.stock ?? '').trim(), price: String(x.price ?? '').trim(),
-            compare_at: String(x.compare_at ?? '').trim(), code: (x.code || '').trim(), image: x.image || null, active: x.active !== false })));
+            compare_at: String(x.compare_at ?? '').trim(), code: (x.code || '').trim(), image: x.image || null, images: x.image ? (x.images || []) : [], active: x.active !== false })));
         }
         toast(isNew ? 'Product added' : 'Changes saved');
         closeDrawer();

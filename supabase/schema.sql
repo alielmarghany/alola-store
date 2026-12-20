@@ -52,6 +52,7 @@ create table product_variants (
   compare_at integer check (compare_at > 0),
   stock integer not null default 0 check (stock >= 0),
   image text check (image ~ '^https://'), -- empty: the product's photo
+  images text[] not null default '{}' check (cardinality(images) <= 8 and valid_image_urls(images)), -- more photos of this variation; empty: the product's more photos
   sort integer not null default 0,
   active boolean not null default true
 );
@@ -1417,6 +1418,7 @@ declare
   v_stock integer;
   v_code text;
   v_image text;
+  v_images text[];
   i integer := 0;
 begin
   perform require_admin();
@@ -1456,15 +1458,20 @@ begin
     v_code := nullif(left(btrim(coalesce(v->>'code', '')), 40), '');
     v_image := nullif(v->>'image', '');
     if v_image is not null and v_image !~ '^https://' then raise exception 'Variation % has an invalid photo', i; end if;
+    v_images := '{}';
+    if jsonb_typeof(v->'images') = 'array' then
+      select coalesce(array_agg(x order by ord), '{}') into v_images from jsonb_array_elements_text(v->'images') with ordinality t(x, ord);
+      if cardinality(v_images) > 8 or not valid_image_urls(v_images) then raise exception 'Variation % has an invalid list of photos (8 at most)', i; end if;
+    end if;
     v_id := null;
     if v->>'id' ~ '^[0-9]{1,15}$' then
-      update product_variants set opts = v_opts, code = v_code, price = v_price, compare_at = v_compare, stock = v_stock, image = v_image, sort = i,
+      update product_variants set opts = v_opts, code = v_code, price = v_price, compare_at = v_compare, stock = v_stock, image = v_image, images = v_images, sort = i,
         active = coalesce((v->>'active')::boolean, true)
       where id = (v->>'id')::bigint and product_id = p_product returning id into v_id;
     end if;
     if v_id is null then
-      insert into product_variants (product_id, opts, code, price, compare_at, stock, image, sort, active)
-      values (p_product, v_opts, v_code, v_price, v_compare, v_stock, v_image, i, coalesce((v->>'active')::boolean, true)) returning id into v_id;
+      insert into product_variants (product_id, opts, code, price, compare_at, stock, image, images, sort, active)
+      values (p_product, v_opts, v_code, v_price, v_compare, v_stock, v_image, v_images, i, coalesce((v->>'active')::boolean, true)) returning id into v_id;
     end if;
     v_keep := v_keep || v_id;
   end loop;

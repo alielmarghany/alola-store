@@ -1001,3 +1001,21 @@ test('a small hero box can be removed from the home page', async () => {
   assert.equal(saved.main.hidden, false);
   await admin('select admin_set_hero(null)');
 });
+
+test('each variation can have its own main photo and up to 8 extra photos', async () => {
+  const pic = n => `https://x.supabase.co/storage/v1/object/public/product-images/v${n}.webp`;
+  const p = (await one(db.query("insert into products (name, brand, category, price, stock) values ('Photo Lipstick', 'Test', 'Makeup', 300, 0) returning id").then(r => r.rows))).id;
+  const save = (vars) => admin("select admin_save_variants($1, '{Shade}'::text[], $2::jsonb) r", [p, JSON.stringify(vars)]).then(x => x[0].r);
+  await assert.rejects(save([{ opts: ['Red'], stock: 1, images: ['http://insecure.example/a.png'] }]), /invalid list of photos/);
+  await assert.rejects(save([{ opts: ['Red'], stock: 1, images: Array.from({ length: 9 }, (_, i) => pic(i)) }]), /invalid list of photos/);
+  const vs = await save([
+    { opts: ['Red'], stock: 2, image: pic(0), images: [pic(1), pic(2)] },
+    { opts: ['Nude'], stock: 3 },
+  ]);
+  assert.deepEqual(vs[0].images, [pic(1), pic(2)]);
+  assert.deepEqual(vs[1].images, []); // no photos of its own: the product's are shown
+  const shopper = await anon('select image, images from product_variants where product_id = $1 order by sort', [p]);
+  assert.deepEqual(shopper[0], { image: pic(0), images: [pic(1), pic(2)] }); // shoppers can read them
+  const again = await save([{ id: vs[0].id, opts: ['Red'], stock: 2, image: pic(0), images: [pic(2)] }, { id: vs[1].id, opts: ['Nude'], stock: 3 }]);
+  assert.deepEqual(again[0].images, [pic(2)]);
+});

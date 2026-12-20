@@ -43,7 +43,7 @@ window.A = (function () {
   // Live offers load with the products, so cards can show them straight away.
   let OFFERS = [];
   const products = () => (productsP ||= Promise.all([
-    rest('products?select=*,variants:product_variants(id,opts,code,price,compare_at,stock,image,sort)&active=eq.true&order=featured.desc,id&variants.order=sort,id'),
+    rest('products?select=*,variants:product_variants(id,opts,code,price,compare_at,stock,image,images,sort)&active=eq.true&order=featured.desc,id&variants.order=sort,id'),
     rest('offers?select=id,type,title,title_ar,applies_to,targets,priority&order=priority.desc,id').catch(() => []), // without offers, the store still works
   ]).then(([list, offers]) => { OFFERS = offers; return list; }));
   /** The live offers a product counts toward, highest priority first. */

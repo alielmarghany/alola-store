@@ -66,7 +66,8 @@
   };
   // More photos: the main photo (or the chosen variation's) first, then the extra ones.
   let pic = 0;
-  const pics = () => [cur?.image || p.image, ...(p.images || [])].filter(Boolean);
+  // A variation with its own extra photos shows those; otherwise the product's.
+  const pics = () => [cur?.image || p.image, ...(cur?.images?.length ? cur.images : p.images || [])].filter(Boolean);
   function showPic(i) {
     const list = pics(); pic = Math.max(0, Math.min(i, list.length - 1));
     const img = list[pic] || p.image;
