@@ -264,6 +264,7 @@ create table popups (
   image text not null default '' check (image = '' or image ~ '^https://[^\s"''<>()\\]+$'),
   image_ar text not null default '' check (image_ar = '' or image_ar ~ '^https://[^\s"''<>()\\]+$'),
   code text not null default '' check (code ~ '^[A-Z0-9_-]{0,30}$'),                 -- a discount code to show, with a Copy button
+  reward_code text not null default '' check (reward_code ~ '^[A-Z0-9_-]{0,30}$'),   -- the code of an email sign-up pop-up: only handed out by subscribe(), never readable by shoppers
   button_label text not null default '' check (char_length(button_label) <= 30),
   button_label_ar text not null default '' check (char_length(button_label_ar) <= 30),
   button_link text not null default '' check (char_length(button_link) <= 300),
@@ -713,7 +714,7 @@ create function current_theme() returns text language sql stable security define
 $$;
 
 -- p_popup: the pop-up the sign-up came from, if any. An email already on the list keeps where it first came from.
-create function subscribe(p_email text, p_popup bigint default null) returns void language plpgsql security definer set search_path = public as $$
+create function subscribe(p_email text, p_popup bigint default null) returns text language plpgsql security definer set search_path = public as $$
 declare
   v_email text := lower(left(btrim(coalesce(p_email, '')), 120));
   v_popup bigint;
@@ -721,6 +722,9 @@ begin
   if v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then raise exception 'Please enter a valid email'; end if;
   if p_popup is not null then select id into v_popup from popups where id = p_popup; end if;
   insert into subscribers (email, popup_id, from_popup) values (v_email, v_popup, v_popup is not null) on conflict do nothing;
+  -- The discount code of a live sign-up pop-up is shown only now, after the email has been given.
+  return coalesce((select reward_code from popups where id = v_popup and kind = 'newsletter' and active
+    and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())), '');
 end $$;
 
 -- ---------------------------------------------------------------- analytics
@@ -1148,7 +1152,8 @@ begin
     title = left(btrim(p->>'title'), 80), title_ar = left(btrim(coalesce(p->>'title_ar', '')), 80),
     body = left(btrim(coalesce(p->>'body', '')), 300), body_ar = left(btrim(coalesce(p->>'body_ar', '')), 300),
     image = hero_image(p->>'image'), image_ar = hero_image(p->>'image_ar'),
-    code = upper(btrim(coalesce(p->>'code', ''))),
+    code = case when p->>'kind' = 'newsletter' then '' else upper(btrim(coalesce(p->>'code', ''))) end,
+    reward_code = case when p->>'kind' = 'newsletter' then upper(btrim(coalesce(p->>'code', ''))) else '' end,
     button_label = left(btrim(coalesce(p->>'button_label', '')), 30), button_label_ar = left(btrim(coalesce(p->>'button_label_ar', '')), 30),
     button_link = hero_link(p->>'button_link'),
     trigger = case when p->>'trigger' in ('delay','scroll','exit') then p->>'trigger' else 'delay' end,
@@ -1163,7 +1168,7 @@ begin
     updated_at = now()
   where id = v_id returning * into v;
   if not found then raise exception 'Pop-up not found'; end if;
-  return to_jsonb(v);
+  return (to_jsonb(v) - 'reward_code') || jsonb_build_object('code', case when v.kind = 'newsletter' then v.reward_code else v.code end);
 end $$;
 
 create function admin_set_popup_active(p_id bigint, p_active boolean) returns void language plpgsql security definer set search_path = public as $$
@@ -1176,7 +1181,8 @@ end $$;
 create function admin_list_popups() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   perform require_owner();
-  return coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object(
+  return coalesce((select jsonb_agg((to_jsonb(p) - 'reward_code') || jsonb_build_object(
+      'code', case when p.kind = 'newsletter' then p.reward_code else p.code end,
       'views', (select count(*) from events e where e.popup_id = p.id and e.type = 'popup_view' and e.at > now() - interval '30 days'),
       'clicks', (select count(*) from events e where e.popup_id = p.id and e.type = 'popup_click' and e.at > now() - interval '30 days'),
       'signups', (select count(*) from subscribers s where s.popup_id = p.id and s.created_at > now() - interval '30 days'),
@@ -1761,7 +1767,8 @@ revoke all on all functions in schema public from public, anon, authenticated;
 grant select on products, product_variants, store_settings, brand_logos, ship_areas, ship_govs, offers to anon, authenticated;
 grant delete on offers to authenticated;
 grant insert, update, delete on brand_logos to authenticated;
-grant select on popups to anon, authenticated;
+-- Shoppers read pop-ups column by column: reward_code is left out on purpose.
+grant select (id, active, layout, kind, title, title_ar, body, body_ar, image, image_ar, code, button_label, button_label_ar, button_link, trigger, trigger_value, frequency, frequency_days, pages, audience, device, starts_at, ends_at, priority, created_at, updated_at) on popups to anon, authenticated;
 grant delete on popups to authenticated;
 grant insert, update, delete on products to authenticated;
 grant select, update on notifications to authenticated;

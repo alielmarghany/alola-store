@@ -69,7 +69,7 @@
         <button class="pp-x" type="button" aria-label="${ar() ? 'إغلاق' : 'Close'}">×</button>
         ${img ? `<div class="pp-img"><img src="${esc(img)}" alt=""></div>` : ''}
         <div class="pp-c"><h2 id="ppTitle">${esc(title)}</h2>${body ? `<p id="ppBody">${esc(body)}</p>` : ''}
-          ${p.code ? `<div class="pp-code"><span>${ar() ? 'الكود' : 'Code'}</span><b translate="no">${esc(p.code)}</b><button type="button" class="pp-copy">${ar() ? 'نسخ' : 'Copy'}</button></div>` : ''}
+          ${p.code && p.kind !== 'newsletter' ? `<div class="pp-code"><span>${ar() ? 'الكود' : 'Code'}</span><b translate="no">${esc(p.code)}</b><button type="button" class="pp-copy">${ar() ? 'نسخ' : 'Copy'}</button></div>` : ''}
           ${p.kind === 'newsletter' ? `<form class="pp-form"><label class="sr" for="ppEmail">${ar() ? 'البريد الإلكتروني' : 'Email address'}</label><input class="in" id="ppEmail" type="email" required autocomplete="email" placeholder="you@example.com"><button class="btn ro">${esc(label || (ar() ? 'اشتراك' : 'Subscribe'))}</button></form>`
             : label && link ? `<a class="btn ro pp-btn" href="${esc(link)}">${esc(label)}</a>` : ''}
         </div></div>`;
@@ -96,18 +96,28 @@
     root.querySelector('.pp-ov')?.addEventListener('click', close);
     if (modal) setTimeout(() => (box.querySelector('.pp-btn,.pp-form input,.pp-copy') || box.querySelector('.pp-x')).focus(), 60);
     root.querySelector('.pp-btn')?.addEventListener('click', () => track('popup_click'));
-    const copy = root.querySelector('.pp-copy');
-    if (copy) copy.onclick = async () => {
+    const wireCopy = (btn, text) => { btn.onclick = async () => {
       track('popup_click');
-      try { await navigator.clipboard.writeText(p.code); copy.textContent = ar() ? 'تم النسخ' : 'Copied'; }
-      catch { const r = document.createRange(); r.selectNodeContents(root.querySelector('.pp-code b')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+      try { await navigator.clipboard.writeText(text); btn.textContent = ar() ? 'تم النسخ' : 'Copied'; }
+      catch { const r = document.createRange(); r.selectNodeContents(btn.parentElement.querySelector('b')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    }; };
+    const copy = root.querySelector('.pp-copy');
+    if (copy) wireCopy(copy, p.code);
+    // An email sign-up pop-up shows its discount code only once the email has been given.
+    const reveal = (form, code) => {
+      form.outerHTML = `<div class="pp-done" role="status"><b>${ar() ? 'تم اشتراكك ✓' : 'You’re on the glow list ✓'}</b><span>${ar() ? 'هذا هو كود الخصم الخاص بك:' : 'Here is your discount code:'}</span></div><div class="pp-code"><span>${ar() ? 'الكود' : 'Code'}</span><b translate="no">${esc(code)}</b><button type="button" class="pp-copy">${ar() ? 'نسخ' : 'Copy'}</button></div>`;
+      const b = root.querySelector('.pp-copy'); wireCopy(b, code); b.focus();
     };
     const form = root.querySelector('.pp-form');
     if (form) form.onsubmit = async e => {
       e.preventDefault();
-      if (isPreview) { A.toast(ar() ? 'معاينة: لم يتم الاشتراك' : 'Preview: no sign-up was saved'); return; }
-      try { await A.subscribe(form.querySelector('input').value, p.id); track('popup_click'); close(); A.toast(ar() ? 'تم اشتراكك' : 'You’re on the glow list'); }
-      catch (err) { A.toast(err.message); }
+      if (isPreview) { A.toast(ar() ? 'معاينة: لم يتم الاشتراك' : 'Preview: no sign-up was saved'); if (p.code) reveal(form, p.code); return; }
+      try {
+        const code = await A.subscribe(form.querySelector('input').value, p.id);
+        track('popup_click');
+        if (typeof code === 'string' && code) { reveal(form, code); A.toast(ar() ? 'تم اشتراكك' : 'You’re on the glow list'); return; }
+        close(); A.toast(ar() ? 'تم اشتراكك' : 'You’re on the glow list');
+      } catch (err) { A.toast(err.message); }
     };
   }
 
@@ -118,7 +128,7 @@
     return;
   }
   if (!cfg.url || get('alola_nopopups') === '1') return;
-  fetch(`${cfg.url}/rest/v1/popups?select=*&order=priority.desc,id.desc`, { headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` } })
+  fetch(`${cfg.url}/rest/v1/popups?select=id,active,layout,kind,title,title_ar,body,body_ar,image,image_ar,code,button_label,button_label_ar,button_link,trigger,trigger_value,frequency,frequency_days,pages,audience,device,starts_at,ends_at,priority,created_at,updated_at&order=priority.desc,id.desc`, { headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` } })
     .then(r => r.ok ? r.json() : [])
     .then(list => { const p = list.find(eligible); if (p) arm(p, () => show(p)); })
     .catch(() => {});

@@ -1019,3 +1019,34 @@ test('each variation can have its own main photo and up to 8 extra photos', asyn
   const again = await save([{ id: vs[0].id, opts: ['Red'], stock: 2, image: pic(0), images: [pic(2)] }, { id: vs[1].id, opts: ['Nude'], stock: 3 }]);
   assert.deepEqual(again[0].images, [pic(2)]);
 });
+
+test('a sign-up pop-up hands out its discount code only after the email is given', async () => {
+  const save = p => one(admin('select admin_save_popup($1::jsonb) r', [JSON.stringify({ title: 'Join us', pages: ['home'], ...p })])).then(x => x.r);
+  const news = await save({ kind: 'newsletter', active: true, code: 'welcome10' });
+  assert.equal(news.code, 'WELCOME10'); // the dashboard still sees it as the pop-up's code
+  const offer = await save({ kind: 'offer', active: true, code: 'eid20', button_label: 'Shop', button_link: 'shop.html' });
+  assert.equal(offer.code, 'EID20');
+
+  // Shoppers can't read the sign-up code, in any way.
+  const rows = await anon('select id, kind, code from popups order by id');
+  assert.equal(rows.find(r => Number(r.id) === Number(news.id)).code, '');
+  assert.equal(rows.find(r => Number(r.id) === Number(offer.id)).code, 'EID20'); // an offer pop-up shows its code right away
+  await assert.rejects(anon('select reward_code from popups'), /permission denied/);
+  await assert.rejects(anon('select * from popups'), /permission denied/);
+  await assert.rejects(stranger('select reward_code from popups'), /permission denied/);
+  assert.equal((await one(admin('select admin_list_popups() r'))).r.find(x => x.id === news.id).code, 'WELCOME10');
+  assert.equal('reward_code' in (await one(admin('select admin_list_popups() r'))).r[0], false);
+
+  // Subscribing gives the code back.
+  assert.equal((await one(anon('select subscribe($1, $2) r', ['new@test.local', news.id]))).r, 'WELCOME10');
+  assert.equal((await one(anon('select subscribe($1, $2) r', ['new@test.local', offer.id]))).r, ''); // an offer pop-up has no sign-up code
+  assert.equal((await one(anon("select subscribe('footer2@test.local') r"))).r, ''); // the footer form has none either
+  await admin("select admin_set_popup_active($1, false)", [news.id]);
+  assert.equal((await one(anon('select subscribe($1, $2) r', ['late@test.local', news.id]))).r, ''); // switched off: no code
+
+  // Turning a pop-up into an offer moves the code back to the visible column.
+  const moved = await save({ id: news.id, kind: 'offer', active: true, code: 'welcome10', button_label: 'Shop', button_link: 'shop.html' });
+  assert.equal(moved.code, 'WELCOME10');
+  assert.equal((await anon('select code from popups where id = $1', [news.id]))[0].code, 'WELCOME10');
+  await admin('delete from popups');
+});

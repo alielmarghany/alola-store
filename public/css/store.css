@@ -649,3 +649,8 @@ html.sx-lock{overflow:hidden}
 .gt img{display:block;width:100%;height:100%;object-fit:contain}
 .gt:hover{transform:translateY(-2px)}
 .gt.on,.gt:focus-visible{border-color:var(--olive)}
+
+/* sign-up pop-up: the message shown together with the discount code */
+.pp-done{display:grid;gap:2px;margin-bottom:10px}
+.pp-done b{font:700 18px var(--display)}
+.pp-done span{color:var(--mute);font-size:14px}

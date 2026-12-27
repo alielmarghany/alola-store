@@ -1826,7 +1826,7 @@
         ${trButton('Fill the Arabic title, text and button from the English.')}
         ${pair('title', 'Title', 80, false, 'Eid sale: 20% off')}
         ${pair('body', 'Text', 300, true, 'Use the code below at checkout. Ends Friday.')}
-        <div class="fld"><label for="p_code">Discount code to show (optional)</label><input class="in" id="p_code" maxlength="30" autocomplete="off" spellcheck="false" style="text-transform:uppercase" placeholder="EID20" value="${esc(v.code)}"><small>Shown with a Copy button. Create the code itself in the Discounts tab.</small></div>
+        <div class="fld"><label for="p_code">Discount code to show (optional)</label><input class="in" id="p_code" maxlength="30" autocomplete="off" spellcheck="false" style="text-transform:uppercase" placeholder="EID20" value="${esc(v.code)}"><small>Shown with a Copy button. On an email sign-up pop-up the code is shown only after the visitor has entered their email. Create the code itself in the Discounts tab.</small></div>
         <div id="p_btnBox">${pair('button_label', 'Button text', 30, false, 'Shop now')}
           <div class="fld"><label for="p_button_link">Button link</label><input class="in" id="p_button_link" maxlength="300" autocomplete="off" spellcheck="false" inputmode="url" placeholder="shop.html?brand=Anua" value="${esc(v.button_link)}"><small>${LINK_HELP}</small></div></div>
         <p class="note" id="p_nlNote">The sign-up form adds emails to your newsletter list. The button text above is used on the sign-up button.</p>
