@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /checkout.html
+Disallow: /account.html
+
+Sitemap: https://alola-store.com/sitemap.xml
